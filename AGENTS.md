@@ -56,6 +56,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   Live settings live in `app.state.settings`; `POST /api/settings/llm` rewrites `.env` and
   swaps that object, so never capture the `settings` argument in request closures.
   OAuth flows are kept in `app.state.oauth_flows` (in-memory, single process).
+  `_public_base()` builds the OAuth redirect from `YTAGENT_PUBLIC_URL`, then
+  `X-Forwarded-Proto/Host`, then `request.base_url`; keep that order so the URI registered
+  in Google Cloud actually matches.
 
 ## Testing conventions
 
@@ -68,6 +71,8 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
 
 ## Gotchas
 
+- `Store` opens sqlite with `check_same_thread=False`: FastAPI may close the per-request
+  store from a different threadpool worker than the one that opened it.
 - The YouTube Data API cannot download videos. Duplication always needs a local master file.
 - Upload costs 1600 quota units; `Store.add_quota` is approximate and shared with other tools.
 - `publishAt` must be timezone-aware and in the future; scheduling forces `privacyStatus=private`.

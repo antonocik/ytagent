@@ -142,6 +142,8 @@ async function loadConfig() {
     : "YouTube belum terhubung";
   $("#foot-meta").textContent = `${config.skills.length} skill · ${config.voice_configured ? "voice siap" : "voice belum ada"}`;
 
+  renderSetup();
+
   const select = $("#account-select");
   select.innerHTML = "";
   const accounts = config.accounts.length ? config.accounts : ["default"];
@@ -381,10 +383,15 @@ async function loadVideos() {
   if (!state.config.accounts.length) {
     body.innerHTML = `
       <div class="empty">
-        Belum ada akun terhubung.<br /><br />
-        Jalankan <span class="mono">python -m ytagent auth --account main</span><br />
-        lalu muat ulang halaman ini.
+        <p style="margin:0 0 6px">Belum ada akun YouTube terhubung.</p>
+        <p class="hint" style="margin:0 0 14px">Butuh OAuth client dari Google Cloud, lalu setujui akses channel.</p>
+        <div class="form-actions" style="justify-content:center">
+          <button class="primary" id="video-connect">Hubungkan YouTube</button>
+          <button class="ghost" id="video-settings">Buka Pengaturan</button>
+        </div>
       </div>`;
+    $("#video-connect").addEventListener("click", connectFromVideo);
+    $("#video-settings").addEventListener("click", () => go("settings"));
     return;
   }
   body.innerHTML = `<div class="empty">Memuat video…</div>`;
@@ -710,6 +717,55 @@ async function sendAgent(event) {
 }
 
 
+
+function renderSetup() {
+  const config = state.config;
+  const banner = $("#setup-banner");
+  if (!config || !banner) return;
+  const needsLLM = !config.llm_configured;
+  const needsYT = !config.accounts.length;
+  if (!needsLLM && !needsYT) {
+    banner.innerHTML = "";
+    banner.classList.add("hidden");
+    return;
+  }
+  banner.classList.remove("hidden");
+  banner.innerHTML = [
+    needsLLM
+      ? `<div class="setup-card">
+          <span class="setup-icon"><svg class="icon"><use href="#i-spark" /></svg></span>
+          <div class="setup-body">
+            <strong>LLM belum diset</strong>
+            <p>Draft metadata dan agent butuh API key. Bisa OpenAI, OpenRouter, Groq, atau Ollama.</p>
+          </div>
+          <button class="primary" data-setup="llm">Atur LLM</button>
+        </div>`
+      : "",
+    needsYT
+      ? `<div class="setup-card">
+          <span class="setup-icon"><svg class="icon"><use href="#i-video" /></svg></span>
+          <div class="setup-body">
+            <strong>YouTube belum terhubung</strong>
+            <p>Hubungkan channel supaya upload, jadwal, dan edit metadata aktif.</p>
+          </div>
+          <button class="primary" data-setup="yt">Hubungkan YouTube</button>
+        </div>`
+      : "",
+  ].join("");
+  banner.querySelector('[data-setup="llm"]')?.addEventListener("click", () => go("settings"));
+  banner.querySelector('[data-setup="yt"]')?.addEventListener("click", connectFromVideo);
+}
+
+async function connectFromVideo() {
+  if (!state.settings?.youtube?.client_secret) {
+    go("settings");
+    toast("Tempel client_secret.json dulu, lalu klik Hubungkan dengan Google.", "info");
+    return;
+  }
+  go("settings");
+  await connectYouTube();
+}
+
 /* ---------------- settings ---------------- */
 function statusRow(kind, label, value, mono = false) {
   return `
@@ -760,6 +816,11 @@ async function loadSettings() {
       true,
     ),
   ].join("");
+
+  const publicUrl = $("#public-url");
+  if (publicUrl) publicUrl.value = data.youtube.public_url || "";
+  const redirectHint = $("#redirect-hint");
+  if (redirectHint) redirectHint.textContent = `redirect: ${data.youtube.redirect_uri}`;
 
   const secretBox = $("#client-secret");
   if (!secretBox.value) {
@@ -823,6 +884,23 @@ async function testLLM() {
     toast("LLM merespons.");
   } catch (error) {
     $("#llm-result").innerHTML = `<div class="result"><div class="result-title" style="color:var(--red)">Gagal</div><p class="hint">${esc(error.message)}</p></div>`;
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function savePublicUrl() {
+  const button = $("#btn-save-url");
+  setBusy(button, true);
+  try {
+    const result = await api("/api/settings/youtube", {
+      method: "POST",
+      body: JSON.stringify({ public_url: $("#public-url").value.trim() }),
+    });
+    toast(result.public_url ? `Public URL disimpan: ${result.public_url}` : "Public URL dikosongkan.");
+    await loadSettings();
+  } catch (error) {
     toast(error.message, "error");
   } finally {
     setBusy(button, false);
@@ -920,6 +998,7 @@ function bindEvents() {
   $("#llm-preset").addEventListener("change", applyLLMPreset);
   $("#btn-test-llm").addEventListener("click", testLLM);
   $("#btn-save-secret").addEventListener("click", saveClientSecret);
+  $("#btn-save-url").addEventListener("click", savePublicUrl);
   $("#btn-connect-yt").addEventListener("click", connectYouTube);
   $("#btn-check-yt").addEventListener("click", checkYouTube);
   $("#agent-form").addEventListener("submit", sendAgent);

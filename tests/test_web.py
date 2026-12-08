@@ -288,3 +288,73 @@ def test_download_archive_is_safe(client) -> None:
     assert not any(
         name.endswith(".env") or name.endswith("client_secret.json") or "/tokens/" in name for name in names
     )
+
+
+def _fake_client_secret(settings) -> None:
+    settings.client_secrets.write_text(
+        json.dumps(
+            {
+                "installed": {
+                    "client_id": "cid.apps.googleusercontent.com",
+                    "client_secret": "shh",
+                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "redirect_uris": ["http://localhost"],
+                }
+            }
+        )
+    )
+
+
+def test_settings_reports_redirect_uri(client) -> None:
+    data = client.get("/api/settings").json()
+    assert data["youtube"]["redirect_uri"].endswith("/api/auth/callback")
+    assert data["youtube"]["public_url"] == ""
+
+
+def test_google_url_builds_consent_url(settings, monkeypatch) -> None:
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+    _fake_client_secret(settings)
+    app = create_app(settings, env_file=Path("/tmp") / "unused.env")
+    with TestClient(app) as test_client:
+        response = test_client.get("/api/auth/google-url")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["url"].startswith("https://accounts.google.com/")
+    assert "api%2Fauth%2Fcallback" in body["url"]
+    assert body["redirect_uri"].endswith("/api/auth/callback")
+
+
+def test_google_url_uses_public_url(settings, monkeypatch) -> None:
+    from dataclasses import replace
+
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+    _fake_client_secret(settings)
+    custom = replace(settings, public_url="https://studio.example")
+    app = create_app(custom, env_file=Path("/tmp") / "unused.env")
+    with TestClient(app) as test_client:
+        response = test_client.get("/api/auth/google-url")
+    assert response.status_code == 200
+    assert "studio.example%2Fapi%2Fauth%2Fcallback" in response.json()["url"]
+
+
+def test_save_public_url(settings, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("YTAGENT_PUBLIC_URL", "")
+    env_file = tmp_path / ".env"
+    app = create_app(settings, env_file=env_file)
+    with TestClient(app) as test_client:
+        response = test_client.post("/api/settings/youtube", json={"public_url": "https://studio.example/"})
+        assert response.status_code == 200
+        assert response.json()["public_url"] == "https://studio.example"
+        assert "YTAGENT_PUBLIC_URL" in env_file.read_text()
+
+        bad = test_client.post("/api/settings/youtube", json={"public_url": "studio.example"})
+        assert bad.status_code == 400
+
+
+def test_forwarded_headers_shape_redirect(client) -> None:
+    response = client.get(
+        "/api/settings",
+        headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "studio.example"},
+    )
+    assert response.json()["youtube"]["redirect_uri"] == "https://studio.example/api/auth/callback"

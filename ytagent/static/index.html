@@ -113,6 +113,7 @@
         </header>
 
         <section class="view" id="view-dashboard">
+          <div class="setup" id="setup-banner"></div>
           <div class="stats" id="stats"></div>
           <div class="grid-2">
             <div class="panel">
@@ -342,6 +343,14 @@
             <div class="panel">
               <div class="panel-head"><h2>YouTube</h2><span class="pill" id="set-yt-pill">—</span></div>
               <div id="yt-status" class="stack"></div>
+
+              <label style="margin-top: 12px">Public URL Studio (opsional)
+                <input id="public-url" placeholder="https://studio.example.com" />
+              </label>
+              <div class="form-actions" style="justify-content: flex-start; margin-top: 8px">
+                <button class="ghost mini" id="btn-save-url">Simpan URL</button>
+              </div>
+              <p class="hint mono" id="redirect-hint">redirect: —</p>
 
               <details class="details">
                 <summary>Tempel client_secret.json dari Google Cloud</summary>

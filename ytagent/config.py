@@ -30,6 +30,7 @@ class Settings:
     video_api_key: str = ""
     video_model: str = "minimax/video-01"
     video_api_url: str = "https://api.replicate.com/v1"
+    public_url: str = ""
     skills_dir: Path = PROJECT_ROOT / ".agents" / "skills"
     voice_file: Path = PROJECT_ROOT / "data" / "voice.md"
     default_privacy: str = "private"
@@ -73,6 +74,7 @@ class Settings:
             video_api_key=_env("YTAGENT_VIDEO_API_KEY", ""),
             video_model=_env("YTAGENT_VIDEO_MODEL", "minimax/video-01"),
             video_api_url=_env("YTAGENT_VIDEO_API_URL", "https://api.replicate.com/v1").rstrip("/"),
+            public_url=_env("YTAGENT_PUBLIC_URL", "").rstrip("/"),
             skills_dir=path("YTAGENT_SKILLS_DIR", ".agents/skills"),
             voice_file=path("YTAGENT_VOICE_FILE", "data/voice.md"),
             default_privacy=_env("YTAGENT_DEFAULT_PRIVACY", "private"),

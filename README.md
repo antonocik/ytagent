@@ -236,7 +236,7 @@ Tujuh tab:
 | Skill pack | 11 playbook, hook scorer, title + thumbnail linter |
 | Studio | form video → prompt → video (dry-run atau render) |
 | Agent | chat dengan tool trace |
-| Pengaturan | isi API key LLM, tes koneksi, tempel client_secret.json, hubungkan Google |
+| Pengaturan | isi API key LLM, tes koneksi, tempel client_secret.json, atur public URL, hubungkan Google |
 
 API-nya JSON biasa (`/api/overview`, `/api/slots`, `/api/videos`, `/api/skills`,
 `/api/mimic`, `/api/agent`, `/api/settings`, …); dokumentasi interaktif di `/api/docs`.
@@ -253,6 +253,15 @@ Buka **Pengaturan**:
    **Hubungkan dengan Google**. Callback memakai `<alamat-studio>/api/auth/callback`; daftarkan
    URI itu di OAuth client, atau pakai client tipe **Desktop** dan jalankan Studio di
    `http://localhost:8000`. Setelah consent, akun muncul di tab Video.
+
+   URI callback ditampilkan tepat di bawah kolom **Public URL**. Kalau Studio di belakang proxy
+   atau domain lain, isi Public URL (mis. `https://studio.example.com`) supaya URI-nya cocok
+   dengan yang didaftarkan di Google Cloud; tanpa itu, header `X-Forwarded-Proto/Host` dipakai
+   lebih dulu, lalu alamat request.
+
+Selama LLM atau YouTube belum siap, dashboard menampilkan kartu pengingat dengan tombol
+**Atur LLM** dan **Hubungkan YouTube**. Tab Video juga punya tombol hubungkan sendiri, jadi
+tidak perlu mencari menu.
 
 Kalau lebih suka terminal, semuanya tetap bisa lewat `.env` dan
 `python -m ytagent auth --account main`.

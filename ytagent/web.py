@@ -84,6 +84,10 @@ class TestLLMIn(BaseModel):
     api_key: str | None = None
 
 
+class YouTubeIn(BaseModel):
+    public_url: str = ""
+
+
 class ClientSecretIn(BaseModel):
     content: str
 
@@ -146,6 +150,18 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(output) + "\n")
     os.chmod(path, 0o600)
+
+
+def _public_base(request: Request, current: Settings) -> str:
+    if current.public_url:
+        return current.public_url
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    if not host:
+        host = request.headers.get("host", "").strip()
+    if proto and host:
+        return f"{proto}://{host}"
+    return str(request.base_url).rstrip("/")
 
 
 def create_app(
@@ -422,8 +438,9 @@ def create_app(
             fail(exc)
 
     @app.get("/api/settings")
-    def get_settings() -> dict[str, Any]:
+    def get_settings(request: Request) -> dict[str, Any]:
         current = app.state.settings
+        base = _public_base(request, current)
         accounts = (
             sorted(path.stem for path in current.token_dir.glob("*.json"))
             if current.token_dir.is_dir()
@@ -442,6 +459,8 @@ def create_app(
                 "client_secret_path": str(current.client_secrets),
                 "accounts": accounts,
                 "token_dir": str(current.token_dir),
+                "public_url": current.public_url,
+                "redirect_uri": f"{base}/api/auth/callback",
             },
             "video": {
                 "provider": current.video_provider,
@@ -505,6 +524,20 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, "model": probe.llm_model, "reply": (reply.get("content") or "").strip()[:200]}
 
+    @app.post("/api/settings/youtube")
+    def save_youtube(body: YouTubeIn) -> dict[str, Any]:
+        public_url = body.public_url.strip().rstrip("/")
+        if public_url and not public_url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="public URL harus diawali http:// atau https://")
+        values = {"YTAGENT_PUBLIC_URL": public_url}
+        try:
+            _write_env(env_path, values)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
+        os.environ.update(values)
+        app.state.settings = Settings.load()
+        return {"ok": True, "public_url": app.state.settings.public_url}
+
     @app.post("/api/settings/client-secret")
     def save_client_secret(body: ClientSecretIn) -> dict[str, Any]:
         try:
@@ -530,7 +563,8 @@ def create_app(
         current = app.state.settings
         if not current.client_secrets.is_file():
             raise HTTPException(status_code=400, detail="client_secret.json belum ada")
-        redirect_uri = f"{str(request.base_url).rstrip('/')}/api/auth/callback"
+        base = _public_base(request, app.state.settings)
+        redirect_uri = f"{base}/api/auth/callback"
         flow = Flow.from_client_secrets_file(str(current.client_secrets), SCOPES, redirect_uri=redirect_uri)
         url, state = flow.authorization_url(
             access_type="offline", include_granted_scopes="true", prompt="consent"
