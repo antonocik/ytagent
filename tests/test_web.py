@@ -1,4 +1,6 @@
+import io
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -271,3 +273,18 @@ def test_save_llm_rejects_bad_timezone(settings, tmp_path) -> None:
         )
     assert response.status_code == 400
     assert not env_file.exists()
+
+
+def test_download_archive_is_safe(client) -> None:
+    response = client.get("/api/download")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    names = archive.namelist()
+    assert "ytagent-studio/pyproject.toml" in names
+    assert "ytagent-studio/ytagent/web.py" in names
+    assert "ytagent-studio/.agents/skills/yt-seo/SKILL.md" in names
+    assert "ytagent-studio/BUILD.txt" in names
+    assert not any(
+        name.endswith(".env") or name.endswith("client_secret.json") or "/tokens/" in name for name in names
+    )

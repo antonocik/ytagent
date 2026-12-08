@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .agent import YouTubeAgent
 from .config import PROJECT_ROOT, SCOPES, Settings
 from .db import Store
+from .export import build_archive
 from .llm import LLMError, build_llm
 from .mimic import RightsError, VideoToolError
 from .repurpose import Repurposer
@@ -559,6 +560,12 @@ def create_app(
             f"<h2>Channel terhubung sebagai '{account}'.</h2>"
             "<p>Kembali ke Studio dan klik Cek status.</p></body>"
         )
+
+    @app.get("/api/download")
+    def download() -> FileResponse:
+        target = app.state.settings.db_path.parent / "ytagent-studio.zip"
+        path = build_archive(target)
+        return FileResponse(path, filename="ytagent-studio.zip", media_type="application/zip")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

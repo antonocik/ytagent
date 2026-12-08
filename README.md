@@ -257,6 +257,17 @@ Buka **Pengaturan**:
 Kalau lebih suka terminal, semuanya tetap bisa lewat `.env` dan
 `python -m ytagent auth --account main`.
 
+#### Download proyek
+
+Tombol **Download** di kanan atas mengunduh zip proyek (tanpa `.env`, `tokens/`, `data/`,
+`.git`, cache, dan database). Versi CLI:
+
+```bash
+python -m ytagent export --out data/ytagent-studio.zip
+```
+
+Zip dibuat dari working tree saat itu juga, jadi perubahan lokal ikut terbawa.
+
 > **Keamanan:** UI ini tidak punya autentikasi dan bisa mengubah channel serta memakai kuota.
 > Default-nya hanya listen di `127.0.0.1`. Jangan bind ke `0.0.0.0` di jaringan publik tanpa
 > reverse proxy ber-auth. Preview di sandbox ini dijalankan di `0.0.0.0:12000` hanya untuk demo.

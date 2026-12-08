@@ -43,6 +43,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   keeps the flow usable without a paid video API.
 - `ytagent/tools.py` — tool registry used by both the agent and the CLI-adjacent paths.
   Handlers return JSON-serialisable dicts; exceptions are converted to `{"error": ...}`.
+- `ytagent/export.py` — `build_archive()` zips the project into `ytagent-studio/` and must
+  skip `.env`, `client_secret.json`, `tokens/`, `data/`, `.git`, caches and `*.sqlite3`.
+  `/api/download` and `ytagent export` both call it.
 - `ytagent/agent.py` — OpenAI-compatible tool-calling loop; `run(message, trace=[...])`
   records tool calls for the web UI.
 - `ytagent/runtime.py` — shared `build_planner` / `build_scheduler` / `run_mimic` /
@@ -79,6 +82,8 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   They never touch the network; keep it that way when adding skills.
 - The Studio UI has no authentication. `serve` binds `127.0.0.1` by default; do not expose
   it publicly without an authenticating reverse proxy.
+- `/api/download` is built on demand from the working tree. Keep `EXCLUDED_DIRS` /
+  `EXCLUDED_NAMES` current whenever a new secret or data path is added.
 - `/api/settings` must never return `llm_api_key` or client secrets. `_write_env` only
   replaces known keys and writes mode `0600`; tests pass `env_file` so they never touch the
   real `.env`.

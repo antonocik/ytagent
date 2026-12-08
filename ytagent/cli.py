@@ -11,6 +11,7 @@ from typing import Any
 from .agent import YouTubeAgent
 from .config import PROJECT_ROOT, Settings
 from .db import Store
+from .export import build_archive
 from .llm import LLMError, build_llm
 from .mimic import RightsError, VideoToolError
 from .planner import ContentPlanner
@@ -245,6 +246,12 @@ def cmd_mimic(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace, settings: Settings) -> int:
+    path = build_archive(args.out)
+    print(path)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
     try:
         import uvicorn
@@ -431,6 +438,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--attach-slot", type=int, dest="attach_slot")
     p.add_argument("--dry-run", action="store_true", dest="dry_run")
     p.set_defaults(func=cmd_mimic)
+
+    p = sub.add_parser("export", help="zip the project without secrets or data")
+    p.add_argument("--out", default="data/ytagent-studio.zip")
+    p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("serve", help="run the web studio")
     p.add_argument("--host", default="127.0.0.1")

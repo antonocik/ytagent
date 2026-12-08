@@ -698,6 +698,10 @@ textarea {
   cursor: wait;
 }
 
+a.ghost {
+  text-decoration: none;
+}
+
 .ghost {
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.02);
