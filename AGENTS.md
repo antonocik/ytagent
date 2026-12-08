@@ -15,6 +15,7 @@ python -m pytest -q
 python -m ruff check ytagent tests --select F,E,W,I --line-length 110
 python -m ruff format ytagent tests --line-length 110
 python -m ytagent --help
+python -m ytagent serve --host 127.0.0.1 --port 8000   # Studio UI
 ```
 
 The console script installs to `~/.local/bin` which is not on `PATH` in this image; use
@@ -42,7 +43,13 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   keeps the flow usable without a paid video API.
 - `ytagent/tools.py` — tool registry used by both the agent and the CLI-adjacent paths.
   Handlers return JSON-serialisable dicts; exceptions are converted to `{"error": ...}`.
-- `ytagent/agent.py` — OpenAI-compatible tool-calling loop.
+- `ytagent/agent.py` — OpenAI-compatible tool-calling loop; `run(message, trace=[...])`
+  records tool calls for the web UI.
+- `ytagent/runtime.py` — shared `build_planner` / `build_scheduler` / `run_mimic` /
+  `build_extra_tools`. CLI and web both use it; keep them in sync through this module.
+- `ytagent/web.py` — `create_app(settings, client_factory=...)` FastAPI factory. One
+  `Store` per request (sqlite connections are not thread-safe). `static/` is plain
+  HTML/CSS/JS with no build step; API errors surface as `{"detail": ...}`.
 
 ## Testing conventions
 
@@ -67,6 +74,10 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   need it skip when no binary is available.
 - Skill tools are local stdlib scripts run with `subprocess` (list args, no shell) and `--json`.
   They never touch the network; keep it that way when adding skills.
+- The Studio UI has no authentication. `serve` binds `127.0.0.1` by default; do not expose
+  it publicly without an authenticating reverse proxy.
+- Web tests inject `client_factory` so no OAuth token is needed; `/api/videos` without a
+  token must stay a 401, not a 500 (client construction is inside the try block).
 - Planner prompts include a truncated playbook and the voice profile; title lint must never block
   a draft (it is wrapped in a broad except on purpose).
 - The Replicate adapter is the only video provider wired up; add another by implementing

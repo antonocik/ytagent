@@ -1,0 +1,192 @@
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.fakes import FakeBackend, FakeClient
+from ytagent.db import Store
+from ytagent.web import create_app
+
+
+@pytest.fixture
+def client(settings, backend):
+    def factory(account):
+        return FakeClient(backend, store=Store(settings.db_path))
+
+    app = create_app(settings, client_factory=factory)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_index_serves_studio(client) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "YTAgent Studio" in response.text
+
+
+def test_config_hides_secrets(client) -> None:
+    data = client.get("/api/config").json()
+    assert data["timezone"] == "UTC"
+    assert data["skills"]
+    assert "llm_api_key" not in data
+    assert "video_api_key" not in data
+
+
+def test_plan_and_list_slots(client) -> None:
+    response = client.post(
+        "/api/plan",
+        json={"topics": "kopi, teh", "start": "2026-05-01", "days": 14, "per_week": 2},
+    )
+    assert response.status_code == 200
+    slots = response.json()
+    assert len(slots) == 4
+    assert slots[0]["status"] == "planned"
+
+    listed = client.get("/api/slots").json()
+    assert len(listed) == 4
+
+
+def test_draft_and_attach_slot(client, tmp_path: Path) -> None:
+    slot_id = client.post(
+        "/api/plan",
+        json={"topics": "kopi", "start": "2026-05-01", "days": 1, "per_week": 1},
+    ).json()[0]["id"]
+
+    draft = client.post(f"/api/slots/{slot_id}/draft").json()
+    assert draft["title"]
+    assert "lint" in draft
+
+    master = tmp_path / "master.mp4"
+    master.write_bytes(b"x")
+    attached = client.post(f"/api/slots/{slot_id}/attach", json={"path": str(master)}).json()
+    assert attached["source_file"] == str(master.resolve())
+
+
+def test_retry_requires_failed_slot(client) -> None:
+    slot_id = client.post(
+        "/api/plan",
+        json={"topics": "kopi", "start": "2026-05-01", "days": 1, "per_week": 1},
+    ).json()[0]["id"]
+    response = client.post(f"/api/slots/{slot_id}/retry")
+    assert response.status_code == 400
+
+
+def test_tick_returns_results(client) -> None:
+    response = client.post("/api/tick")
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+
+
+def test_overview_counts(client) -> None:
+    client.post("/api/plan", json={"topics": "kopi", "start": "2026-05-01", "days": 7, "per_week": 1})
+    data = client.get("/api/overview").json()
+    assert data["total"] >= 1
+    assert data["counts"]["planned"] >= 1
+    assert data["quota_limit"] == 10_000
+
+
+def test_skills_endpoints(client) -> None:
+    skills = client.get("/api/skills").json()
+    assert len(skills) == 11
+    detail = client.get("/api/skills/yt-script").json()
+    assert "hookscore.py" in detail["body"]
+
+    result = client.post(
+        "/api/skills/yt-package/run",
+        json={"script": "title.py", "args": ["--title", "47 Coffee Grinders Tested"]},
+    ).json()
+    assert result["result"][0]["score"] > 0
+
+
+def test_tool_hooks_and_lint(client) -> None:
+    hooks = client.post(
+        "/api/tools/hooks",
+        json={"hooks": ["97% of creators quit before video 30", "hey guys welcome back"]},
+    ).json()
+    assert len(hooks["results"]) == 2
+    assert hooks["results"][0]["verdict"] >= hooks["results"][1]["verdict"]
+
+    lint = client.post(
+        "/api/tools/lint",
+        json={"title": "Short one", "thumbnail": "GRINDER"},
+    ).json()
+    assert lint["chars"] == len("Short one")
+
+
+def test_video_list_update_and_schedule(client, backend: FakeBackend) -> None:
+    video_id = backend.add_video("Lama", privacy="private")
+    videos = client.get("/api/videos").json()
+    assert videos[0]["id"] == video_id
+
+    updated = client.post(
+        f"/api/videos/{video_id}/update",
+        json={"title": "Baru", "privacy": "unlisted", "tags": ["kopi"]},
+    ).json()
+    assert updated["title"] == "Baru"
+    assert updated["privacy"] == "unlisted"
+
+    scheduled = client.post(
+        f"/api/videos/{video_id}/schedule",
+        json={"publish_at": "2099-01-01T10:00:00Z"},
+    ).json()
+    assert scheduled["publish_at"].startswith("2099-01-01")
+
+
+def test_agent_requires_llm(client) -> None:
+    response = client.post("/api/agent", json={"message": "halo"})
+    assert response.status_code == 400
+    assert "YTAGENT_LLM_API_KEY" in response.json()["detail"]
+
+
+def test_mimic_requires_rights(client, tmp_path: Path) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"x")
+    response = client.post("/api/mimic", json={"source_file": str(source), "dry_run": True})
+    assert response.status_code == 400
+    assert "own video or licensed" in response.json()["detail"]
+
+
+def test_mimic_dry_run_with_brief(client, tmp_path: Path) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"x")
+    brief = tmp_path / "brief.json"
+    brief.write_text(
+        json.dumps(
+            {
+                "summary": "A barista pours milk",
+                "subject": "barista",
+                "setting": "cafe",
+                "action": "pouring",
+                "camera": "close-up",
+                "lighting": "soft",
+                "style": "warm",
+                "motion": "slow",
+                "audio": "ambient",
+            }
+        )
+    )
+    response = client.post(
+        "/api/mimic",
+        json={
+            "source_file": str(source),
+            "rights": "own",
+            "brief": str(brief),
+            "variations": 2,
+            "dry_run": True,
+            "out": str(tmp_path / "out"),
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["dry_run"] is True
+    assert len(data["outputs"]) == 2
+    assert all(path.endswith(".prompt.txt") for path in data["outputs"])
+
+
+def test_videos_without_token_returns_401(settings) -> None:
+    app = create_app(settings)
+    with TestClient(app) as test_client:
+        response = test_client.get("/api/videos")
+    assert response.status_code == 401
+    assert "no token" in response.json()["detail"].lower()

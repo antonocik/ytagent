@@ -21,6 +21,7 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
 | Playbook, linter judul, hook scorer, chapters, retention | `skill` / `voice` |
 | Rencana potongan Shorts + perintah ffmpeg | `shorts` |
 | Agent bahasa alami yang memakai semua tool di atas | `agent` |
+| Studio web: dashboard, kalender, video, skill, mimic, chat | `serve` |
 
 ## Arsitektur
 
@@ -54,6 +55,9 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
 - `ytagent/mimic.py` — analisis frame (vision LLM) → scene brief → prompt → video baru,
   dengan pemeriksaan hak pakai dan adapter provider video (Replicate).
 - `ytagent/tools.py` + `ytagent/agent.py` — tool registry dan loop tool-calling LLM.
+- `ytagent/runtime.py` — builder bersama untuk planner, scheduler, mimic, dan extra tools
+  (dipakai CLI maupun web).
+- `ytagent/web.py` + `ytagent/static/` — FastAPI + UI vanilla (tanpa build step).
 - `ytagent/db.py` — state store (slot, audit log, kuota harian).
 
 ## Persiapan Google Cloud
@@ -214,6 +218,32 @@ python -m ytagent agent "duplikasi video vid001 ke channel shorts dengan metadat
 
 Agent memakai tool yang sama dengan CLI, jadi setiap aksi tetap tercatat di `actions`.
 
+### 10. Studio web
+
+```bash
+pip install -e '.[web]'
+python -m ytagent serve --host 127.0.0.1 --port 8000
+# buka http://127.0.0.1:8000
+```
+
+Enam tab:
+
+| Tab | Isi |
+| --- | --- |
+| Dashboard | hitungan slot per status, kuota harian, slot berikutnya, audit log |
+| Kalender | tabel slot, buat kalender, draft, attach file master, retry, jalankan scheduler |
+| Video | daftar video channel, edit metadata, jadwalkan tayang |
+| Skill pack | 11 playbook, hook scorer, title + thumbnail linter |
+| Studio | form video → prompt → video (dry-run atau render) |
+| Agent | chat dengan tool trace |
+
+API-nya JSON biasa (`/api/overview`, `/api/slots`, `/api/videos`, `/api/skills`,
+`/api/mimic`, `/api/agent`, …); dokumentasi interaktif di `/api/docs`.
+
+> **Keamanan:** UI ini tidak punya autentikasi dan bisa mengubah channel serta memakai kuota.
+> Default-nya hanya listen di `127.0.0.1`. Jangan bind ke `0.0.0.0` di jaringan publik tanpa
+> reverse proxy ber-auth. Preview di sandbox ini dijalankan di `0.0.0.0:12000` hanya untuk demo.
+
 ## Menjalankan otomatis
 
 Cron tiap 10 menit:
@@ -275,6 +305,7 @@ mencantumkannya lewat `--rights licensed --license-ref "..."`.
 | `set YTAGENT_LLM_API_KEY` | isi API key di `.env`, atau pakai CLI tanpa `agent` (fallback template tetap jalan) |
 | `ffmpeg not found` | `pip install imageio-ffmpeg` |
 | `mimic` hanya menghasilkan `.prompt.txt` | isi `YTAGENT_VIDEO_API_KEY`, atau memang sedang `--dry-run` |
+| `No module named 'fastapi'` / `uvicorn` | `pip install -e '.[web]'` |
 
 ## Pengembangan
 

@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YTAgent Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="16" rx="2.5" />
+        <path d="M3 10h18M8 3v4M16 3v4" />
+      </symbol>
+      <symbol id="i-video" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="13" height="14" rx="2.5" />
+        <path d="M16 10l5-3v10l-5-3z" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+        <path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z" />
+      </symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24">
+        <path d="M4 20L16 8" />
+        <path d="M14 4l1.2 3.3L18.5 8.5l-3.3 1.2L14 13l-1.2-3.3L9.5 8.5l3.3-1.2z" />
+      </symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24">
+        <rect x="4" y="7" width="16" height="12" rx="3" />
+        <path d="M12 3v4M8 12h.01M16 12h.01M9 16h6" />
+      </symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24">
+        <path d="M13 2L4 14h7l-1 8 9-12h-7z" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 12a8 8 0 10-2.3 5.7M20 5v5h-5" />
+      </symbol>
+    </svg>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark"><svg class="icon"><use href="#i-play" /></svg></span>
+          <span class="brand-text">YTAgent<em>STUDIO</em></span>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-item" data-go="dashboard">
+            <svg class="icon"><use href="#i-grid" /></svg><span>Dashboard</span>
+          </button>
+          <button class="nav-item" data-go="calendar">
+            <svg class="icon"><use href="#i-cal" /></svg><span>Kalender</span>
+          </button>
+          <button class="nav-item" data-go="videos">
+            <svg class="icon"><use href="#i-video" /></svg><span>Video</span>
+          </button>
+          <button class="nav-item" data-go="skills">
+            <svg class="icon"><use href="#i-spark" /></svg><span>Skill pack</span>
+          </button>
+          <button class="nav-item" data-go="studio">
+            <svg class="icon"><use href="#i-wand" /></svg><span>Studio</span>
+          </button>
+          <button class="nav-item" data-go="agent">
+            <svg class="icon"><use href="#i-bot" /></svg><span>Agent</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="foot-row"><span class="dot" id="llm-dot"></span><span id="llm-label">LLM</span></div>
+          <div class="foot-row"><span class="dot" id="yt-dot"></span><span id="yt-label">YouTube</span></div>
+          <div class="foot-meta" id="foot-meta">memuat…</div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="page-eyebrow">KONTROL KONTEN</p>
+            <h1 id="page-title">Dashboard</h1>
+          </div>
+          <div class="top-actions">
+            <span class="pill" id="pill-timezone">—</span>
+            <button class="ghost" id="btn-refresh"><svg class="icon"><use href="#i-refresh" /></svg>Muat ulang</button>
+          </div>
+        </header>
+
+        <section class="view" id="view-dashboard">
+          <div class="stats" id="stats"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Berikutnya</h2>
+                <button class="link" data-go="calendar">Buka kalender →</button>
+              </div>
+              <div class="list" id="upcoming"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Kuota API hari ini</h2>
+                <span class="mono muted" id="quota-label">—</span>
+              </div>
+              <div class="meter"><div class="meter-fill" id="quota-bar"></div></div>
+              <p class="hint">Batas lokal 10.000 unit/hari. Satu upload ≈ 1.600 unit.</p>
+              <div class="panel-head spaced"><h2>Aktivitas terakhir</h2></div>
+              <div class="feed" id="recent"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-calendar">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Kalender konten</h2>
+              <div class="row">
+                <select id="status-filter">
+                  <option value="">Semua status</option>
+                  <option value="planned">Planned</option>
+                  <option value="drafted">Drafted</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="published">Published</option>
+                  <option value="failed">Failed</option>
+                </select>
+                <button class="ghost" id="btn-tick"><svg class="icon"><use href="#i-bolt" /></svg>Jalankan scheduler</button>
+                <button class="primary" id="btn-plan-toggle"><svg class="icon"><use href="#i-plus" /></svg>Buat kalender</button>
+              </div>
+            </div>
+
+            <form class="form-grid hidden" id="plan-form">
+              <label class="span-2">Topik (pisahkan dengan koma)
+                <input name="topics" placeholder="kopi susu rumahan, latte art, grinder manual" required />
+              </label>
+              <label>Mulai
+                <input type="date" name="start" />
+              </label>
+              <label>Hari
+                <input type="number" name="days" value="30" min="1" max="365" />
+              </label>
+              <label>Video per minggu
+                <input type="number" name="per_week" value="3" min="1" max="21" />
+              </label>
+              <label>Jam tayang
+                <input type="time" name="at" value="10:00" />
+              </label>
+              <label>Akun
+                <input name="account" value="default" />
+              </label>
+              <div class="form-actions span-2">
+                <button type="button" class="ghost" id="btn-plan-cancel">Batal</button>
+                <button type="submit" class="primary">Buat slot</button>
+              </div>
+            </form>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="w-id">ID</th>
+                    <th>Jadwal</th>
+                    <th>Status</th>
+                    <th>Judul / topik</th>
+                    <th>File master</th>
+                    <th class="w-actions">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="slots-body"></tbody>
+              </table>
+            </div>
+            <div class="empty hidden" id="slots-empty">Belum ada slot. Buat kalender untuk mulai.</div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-videos">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Video di channel</h2>
+              <div class="row">
+                <select id="account-select"></select>
+                <button class="ghost" id="btn-videos"><svg class="icon"><use href="#i-refresh" /></svg>Muat</button>
+              </div>
+            </div>
+            <div id="videos-body"></div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-skills">
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head"><h2>Hook scorer</h2><span class="pill">yt-script</span></div>
+              <p class="hint">Satu hook per baris. Tool memberi skor 5 properti dan memilih pemenang.</p>
+              <textarea id="hook-input" rows="5" placeholder="97% of creators quit before video 30…"></textarea>
+              <div class="form-actions"><button class="primary" id="btn-hook">Skor hook</button></div>
+              <div id="hook-results" class="stack"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>Title + thumbnail linter</h2><span class="pill">yt-package</span></div>
+              <p class="hint">Judul dan teks thumbnail dinilai sebagai satu pasangan.</p>
+              <label>Judul<input id="lint-title" placeholder="47 Coffee Grinders Tested" /></label>
+              <label>Teks thumbnail<input id="lint-thumb" placeholder="GRINDER TEST" /></label>
+              <div class="form-actions"><button class="primary" id="btn-lint">Lint</button></div>
+              <div id="lint-result"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>11 skill terpasang</h2><span class="pill">MIT</span></div>
+            <div class="skill-grid" id="skills-grid"></div>
+          </div>
+
+          <div class="panel hidden" id="skill-reader">
+            <div class="panel-head">
+              <h2 id="skill-title">Playbook</h2>
+              <button class="ghost" id="skill-close">Tutup</button>
+            </div>
+            <pre class="playbook" id="skill-body"></pre>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-studio">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Video → prompt → video</h2>
+              <span class="pill">owned / licensed</span>
+            </div>
+            <p class="hint">
+              Analisis frame video milik Anda atau yang Anda lisensikan, lalu render variasi baru.
+              Tanpa API key video, hasilnya berupa prompt (dry-run).
+            </p>
+            <form class="form-grid" id="mimic-form">
+              <label class="span-2">File video sumber
+                <input name="source_file" placeholder="./master/ep01.mp4" required />
+              </label>
+              <label>Dasar hak pakai
+                <select name="rights">
+                  <option value="">— pilih —</option>
+                  <option value="own">Milik saya</option>
+                  <option value="licensed">Berlisensi</option>
+                </select>
+              </label>
+              <label>Referensi lisensi
+                <input name="license_ref" placeholder="Kontrak #123 / Envato" />
+              </label>
+              <label>Video ID (verifikasi)
+                <input name="video_id" placeholder="opsional" />
+              </label>
+              <label>Variasi
+                <input type="number" name="variations" value="1" min="1" max="8" />
+              </label>
+              <label>Durasi (detik)
+                <input type="number" name="duration" value="8" min="1" max="60" />
+              </label>
+              <label>Rasio
+                <input name="aspect_ratio" value="16:9" />
+              </label>
+              <label>Slot kalender
+                <input type="number" name="attach_slot" placeholder="opsional" />
+              </label>
+              <label class="check span-2">
+                <input type="checkbox" name="dry_run" checked /> Dry-run (simpan prompt, tanpa render)
+              </label>
+              <div class="form-actions span-2">
+                <button type="submit" class="primary">Jalankan</button>
+              </div>
+            </form>
+            <div id="mimic-result" class="stack"></div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-agent">
+          <div class="panel chat-panel">
+            <div class="panel-head">
+              <h2>Agent</h2>
+              <span class="pill" id="agent-model">—</span>
+            </div>
+            <div class="chat-log" id="chat-log">
+              <div class="chat-empty" id="chat-empty">
+                <svg class="icon big"><use href="#i-bot" /></svg>
+                <p>Tanya apa saja soal channel Anda. Agent memakai tool yang sama dengan CLI.</p>
+              </div>
+            </div>
+            <div class="chips" id="agent-chips">
+              <button data-prompt="Buat kalender 3 video per minggu selama sebulan tentang kopi">Kalender kopi</button>
+              <button data-prompt="Video mana yang masih private?">Cek video private</button>
+              <button data-prompt="Skor 5 hook untuk video tentang latte art rumahan">Skor hook</button>
+            </div>
+            <form class="chat-input" id="agent-form">
+              <input id="agent-input" placeholder="Contoh: buat kalender 3 video/minggu tentang kopi" autocomplete="off" />
+              <button class="primary" type="submit">Kirim</button>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast-stack" id="toast-stack"></div>
+    <div class="modal hidden" id="modal">
+      <div class="modal-backdrop" data-close="1"></div>
+      <div class="modal-panel" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h2 id="modal-title">—</h2>
+          <button class="icon-btn" data-close="1" aria-label="Tutup">×</button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+        <div class="modal-foot">
+          <button class="ghost" data-close="1">Batal</button>
+          <button class="primary" id="modal-submit">Simpan</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

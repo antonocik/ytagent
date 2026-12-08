@@ -15,14 +15,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "fastapi>=0.110"]
 video = ["imageio-ffmpeg>=0.5"]
+web = ["fastapi>=0.110", "uvicorn>=0.27"]
 
 [project.scripts]
 ytagent = "ytagent.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["ytagent*"]
+
+[tool.setuptools.package-data]
+ytagent = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

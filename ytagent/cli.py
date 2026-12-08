@@ -4,7 +4,6 @@ import argparse
 import json
 import shutil
 import sys
-from dataclasses import asdict
 from datetime import datetime, time
 from pathlib import Path
 from typing import Any
@@ -13,21 +12,13 @@ from .agent import YouTubeAgent
 from .config import PROJECT_ROOT, Settings
 from .db import Store
 from .llm import LLMError, build_llm
-from .mimic import (
-    DryRunGenerator,
-    MimicPipeline,
-    RightsError,
-    VideoToolError,
-    VisionAnalyser,
-    build_generator,
-    check_rights,
-    load_brief,
-)
+from .mimic import RightsError, VideoToolError
 from .planner import ContentPlanner
 from .repurpose import Repurposer
+from .runtime import build_extra_tools, build_planner, build_scheduler, run_mimic
 from .scheduler import Scheduler
-from .skills import SkillError, SkillLibrary, build_skill_tools
-from .tools import Tool, build_tools, default_client_factory, parse_day, parse_when
+from .skills import SkillError, SkillLibrary
+from .tools import build_tools, default_client_factory, parse_day, parse_when
 from .youtube import YouTubeClient, YouTubeError
 
 
@@ -36,27 +27,11 @@ def _store(settings: Settings) -> Store:
 
 
 def _planner(settings: Settings, store: Store) -> ContentPlanner:
-    library = SkillLibrary([settings.skills_dir])
-    names = library.names()
-    return ContentPlanner(
-        store=store,
-        llm=build_llm(settings),
-        timezone=settings.timezone,
-        language=settings.language,
-        style=settings.style,
-        playbook=library.playbook(["yt-script", "yt-package", "yt-seo"], limit=2500) if names else "",
-        voice=library.voice(settings.voice_file),
-        title_linter=library.lint_packaging if "yt-package" in names else None,
-    )
+    return build_planner(settings, store)
 
 
 def _scheduler(settings: Settings, store: Store, planner: ContentPlanner) -> Scheduler:
-    return Scheduler(
-        store=store,
-        planner=planner,
-        client_factory=default_client_factory(settings, store),
-        default_category_id=settings.default_category_id,
-    )
+    return build_scheduler(settings, store, planner)
 
 
 def _format_slot(slot: dict[str, Any], tz: Any) -> str:
@@ -246,57 +221,11 @@ def cmd_shorts(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _mimic(settings: Settings, store: Store, params: dict[str, Any]) -> dict[str, Any]:
-    source = Path(params["source_file"]).expanduser()
-    if not source.is_file():
-        raise ValueError(f"file not found: {source}")
-
-    attestation = check_rights(
-        video_id=params.get("video_id"),
-        rights=params.get("rights"),
-        license_ref=params.get("license_ref"),
-        account=params.get("account", "default"),
-        client_factory=default_client_factory(settings, store) if params.get("video_id") else None,
-        store=store,
-    )
-    brief = load_brief(params["brief"]) if params.get("brief") else None
-    llm = build_llm(settings)
-    vision = VisionAnalyser(llm) if llm else None
-    if brief is None and vision is None:
-        raise ValueError("set YTAGENT_LLM_API_KEY for frame analysis, or pass a brief file")
-
-    generator = build_generator(settings, dry_run=bool(params.get("dry_run")))
-    result = MimicPipeline(vision, generator, store=store).run(
-        source_file=source,
-        out_dir=params.get("out") or "data/mimic",
-        variations=int(params.get("variations", 1)),
-        frame_count=int(params.get("frames", 6)),
-        duration=int(params.get("duration", 8)),
-        aspect_ratio=params.get("aspect_ratio", "16:9"),
-        brief=brief,
-        attach_slot=params.get("attach_slot"),
-    )
-
-    slot_id = params.get("attach_slot")
-    if slot_id is not None:
-        slot = store.get_slot(int(slot_id))
-        if slot and slot["status"] == "planned":
-            _planner(settings, store).draft(store.get_slot(slot["id"]))
-
-    return {
-        "brief": result.brief.to_dict(),
-        "prompts": result.prompts,
-        "outputs": result.outputs,
-        "rights": asdict(attestation),
-        "dry_run": isinstance(generator, DryRunGenerator),
-    }
-
-
 def cmd_mimic(args: argparse.Namespace, settings: Settings) -> int:
     params = dict(vars(args))
     params["source_file"] = params.pop("file")
     with _store(settings) as store:
-        result = _mimic(settings, store, params)
+        result = run_mimic(settings, store, params)
         rights = result["rights"]
         verified = "verified" if rights["verified"] else "attested"
         print(f"rights: {rights['mode']} ({verified})")
@@ -313,6 +242,20 @@ def cmd_mimic(args: argparse.Namespace, settings: Settings) -> int:
             )
         if args.attach_slot:
             print(_format_slot(store.get_slot(args.attach_slot), settings.timezone))
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        print("install web extras: pip install 'ytagent[web]'", file=sys.stderr)
+        return 1
+    from .web import create_app
+
+    app = create_app(settings)
+    print(f"YTAgent Studio: http://{args.host}:{args.port}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
     return 0
 
 
@@ -368,34 +311,6 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
     with _store(settings) as store:
         planner = _planner(settings, store)
         factory = default_client_factory(settings, store)
-        mimic_tool = Tool(
-            name="mimic_video",
-            description=(
-                "Analyse one of the user's owned or licensed videos and generate new variation "
-                "videos from a scene brief (video -> prompt -> video). Never accepts third-party "
-                "content without a license reference."
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "source_file": {"type": "string"},
-                    "video_id": {"type": "string", "description": "own video id to verify ownership"},
-                    "rights": {"type": "string", "enum": ["own", "licensed"]},
-                    "license_ref": {"type": "string"},
-                    "variations": {"type": "integer", "default": 1},
-                    "duration": {"type": "integer", "default": 8},
-                    "aspect_ratio": {"type": "string", "default": "16:9"},
-                    "attach_slot": {"type": "integer"},
-                    "dry_run": {"type": "boolean", "default": False},
-                    "out": {"type": "string", "default": "data/mimic"},
-                },
-                "required": ["source_file"],
-                "additionalProperties": False,
-            },
-            handler=lambda payload: _mimic(settings, store, payload),
-        )
-        library = SkillLibrary([settings.skills_dir])
-        skill_tools = build_skill_tools(library) if library.names() else []
         tools = build_tools(
             store=store,
             planner=planner,
@@ -403,7 +318,7 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
             repurposer=Repurposer(llm, settings.language),
             client_factory=factory,
             settings=settings,
-            extra_tools=[mimic_tool, *skill_tools],
+            extra_tools=build_extra_tools(settings, store, client_factory=factory),
         )
         agent = YouTubeAgent(llm, tools, max_steps=args.max_steps)
         print(agent.run(" ".join(args.message)))
@@ -516,6 +431,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--attach-slot", type=int, dest="attach_slot")
     p.add_argument("--dry-run", action="store_true", dest="dry_run")
     p.set_defaults(func=cmd_mimic)
+
+    p = sub.add_parser("serve", help="run the web studio")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--log-level", default="info")
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("skill", help="list, show or run bundled YouTube skills")
     p.add_argument("action", choices=["list", "show", "run"])

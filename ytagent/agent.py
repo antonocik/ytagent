@@ -40,7 +40,7 @@ class YouTubeAgent:
         self.max_steps = max_steps
         self.system_prompt = system_prompt
 
-    def run(self, message: str) -> str:
+    def run(self, message: str, trace: list[dict[str, Any]] | None = None) -> str:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
             {"role": "user", "content": message},
@@ -62,7 +62,10 @@ class YouTubeAgent:
             if not calls:
                 return reply.get("content") or ""
             for call in calls:
-                result = self.tools.call(call["name"], _load_args(call["arguments"]))
+                arguments = _load_args(call["arguments"])
+                result = self.tools.call(call["name"], arguments)
+                if trace is not None:
+                    trace.append({"name": call["name"], "arguments": arguments, "result": result})
                 messages.append(
                     {
                         "role": "tool",
