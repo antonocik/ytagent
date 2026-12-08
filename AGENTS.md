@@ -85,6 +85,10 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   (0600) and served from `/api/config` so the header can show the logged-in channel
   without spending quota. `DELETE /api/auth/accounts/<account>` removes the token and the
   cache entry.
+- `ytagent/public_api.py` provides read-only YouTube access with an API key
+  (`YTAGENT_YOUTUBE_API_KEY`). API keys cannot upload or edit; those paths stay on
+  OAuth. `/api/youtube/api-key` verifies and stores the key, and
+  `/api/youtube/public/channel` resolves a channel and lists its recent uploads.
 - `Store` opens sqlite with `check_same_thread=False`: FastAPI may close the per-request
   store from a different threadpool worker than the one that opened it.
 - The YouTube Data API cannot download videos. Duplication always needs a local master file.

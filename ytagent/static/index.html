@@ -391,6 +391,31 @@
               <div class="panel-head"><h2>YouTube</h2><span class="pill" id="set-yt-pill">—</span></div>
               <div id="yt-status" class="stack"></div>
 
+              <details class="details" id="api-key-box">
+                <summary>Mode API key — tanpa login (hanya baca)</summary>
+                <p class="hint">
+                  API key bisa membaca channel dan video publik: statistik, judul, deskripsi, tag.
+                  Upload, ubah metadata, dan jadwal di channel tetap butuh <strong>Login dengan YouTube</strong>.
+                </p>
+                <div class="field">
+                  <label for="yt-api-key">YouTube API key</label>
+                  <input id="yt-api-key" placeholder="AIza..." autocomplete="off" />
+                </div>
+                <div class="form-actions" style="justify-content: flex-start">
+                  <button class="primary mini" id="btn-save-yt-key">Simpan &amp; tes</button>
+                  <button class="ghost mini" id="btn-clear-yt-key">Hapus</button>
+                </div>
+                <p class="hint" id="yt-key-status">Belum ada API key.</p>
+                <div class="field">
+                  <label for="yt-lookup">Cari channel publik</label>
+                  <input id="yt-lookup" placeholder="https://youtube.com/@namachannel atau UC..." />
+                </div>
+                <div class="form-actions" style="justify-content: flex-start">
+                  <button class="ghost mini" id="btn-yt-lookup">Lihat channel</button>
+                </div>
+                <div id="yt-public-result"></div>
+              </details>
+
               <div class="quick-steps">
                 <div class="quick-step">
                   <span class="step-no">1</span>

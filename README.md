@@ -280,6 +280,23 @@ Buka **Pengaturan**:
    **Public URL** hanya perlu diisi kalau Studio dibuka lewat domain lain; nilai
    `studio.youtube.com/...` ditolak karena itu URL channel, bukan URL Studio.
 
+### Mode API key (tanpa login)
+
+YouTube API key hanya bisa **membaca** data publik (channel, video, statistik, judul,
+deskripsi, tag). Upload, ubah metadata, dan penjadwalan di channel tetap memerlukan
+OAuth — tidak ada jalur API key untuk menulis.
+
+Yang bisa dilakukan dengan API key:
+
+- simpan key di Pengaturan → YouTube → **Mode API key — tanpa login**
+- cari channel lewat URL (`/channel/UC…`, `/@handle`, `/c/nama`) atau ID
+- lihat statistik channel dan 12 video terbaru
+- klik **Jadikan ide** untuk memasukkan judul video ke kalender sebagai slot baru
+
+Alurnya cocok untuk riset dan perencanaan: API key untuk membaca, LLM untuk menulis
+ulang judul/deskripsi/tag, lalu upload manual di YouTube Studio atau login OAuth
+kalau ingin upload otomatis.
+
 Tombol **Login dengan YouTube** ada di kanan atas setiap halaman. Setelah berhasil, tombol
 menampilkan avatar dan nama channel; klik untuk membuka Pengaturan, dan **Keluar** tersedia
 di kartu channel untuk melepas akun. Nama channel di cache `data/channels/` supaya header

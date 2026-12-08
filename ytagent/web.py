@@ -21,6 +21,7 @@ from .db import Store
 from .export import build_archive
 from .llm import LLMError, build_llm
 from .mimic import RightsError, VideoToolError
+from .public_api import PublicAPIError, PublicYouTube
 from .repurpose import Repurposer
 from .runtime import build_extra_tools, build_planner, build_scheduler, run_mimic
 from .skills import SkillError, SkillLibrary
@@ -92,6 +93,10 @@ class YouTubeIn(BaseModel):
 
 class ClientSecretIn(BaseModel):
     content: str
+
+
+class YouTubeKeyIn(BaseModel):
+    api_key: str = ""
 
 
 class RedirectIn(BaseModel):
@@ -330,10 +335,12 @@ def create_app(
     settings: Settings | None = None,
     client_factory: Callable[[str], Any] | None = None,
     env_file: Path | None = None,
+    public_factory: Callable[[str], Any] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="YTAgent Studio", version="0.1.0", docs_url="/api/docs")
     app.state.settings = settings or Settings.load()
     app.state.oauth_flows = {}
+    app.state.public_factory = public_factory or PublicYouTube
     env_path = Path(env_file) if env_file is not None else PROJECT_ROOT / ".env"
 
     def get_store() -> Iterator[Store]:
@@ -627,6 +634,7 @@ def create_app(
                 "public_url": current.public_url,
                 "client_type": _client_type(current.client_secrets),
                 "redirect_uri": _redirect_uri(request, current),
+                "public_key_set": bool(current.youtube_api_key),
             },
             "video": {
                 "provider": current.video_provider,
@@ -795,6 +803,46 @@ def create_app(
         token_path.write_text(flow.credentials.to_json())
         os.chmod(token_path, 0o600)
         return {"ok": True, "account": account}
+
+    @app.post("/api/youtube/api-key")
+    def save_youtube_key(body: YouTubeKeyIn) -> dict[str, Any]:
+        key = body.api_key.strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="API key kosong.")
+        try:
+            app.state.public_factory(key).verify()
+        except PublicAPIError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            _write_env(env_path, {"YTAGENT_YOUTUBE_API_KEY": key})
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
+        os.environ["YTAGENT_YOUTUBE_API_KEY"] = key
+        app.state.settings = replace(app.state.settings, youtube_api_key=key)
+        return {"ok": True, "key_set": True}
+
+    @app.delete("/api/youtube/api-key")
+    def clear_youtube_key() -> dict[str, Any]:
+        try:
+            _write_env(env_path, {"YTAGENT_YOUTUBE_API_KEY": ""})
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
+        os.environ.pop("YTAGENT_YOUTUBE_API_KEY", None)
+        app.state.settings = replace(app.state.settings, youtube_api_key="")
+        return {"ok": True, "key_set": False}
+
+    @app.get("/api/youtube/public/channel")
+    def public_channel(q: str, videos: int = 12) -> dict[str, Any]:
+        key = app.state.settings.youtube_api_key
+        if not key:
+            raise HTTPException(status_code=400, detail="Belum ada API key YouTube. Simpan dulu di panel.")
+        client = app.state.public_factory(key)
+        try:
+            channel = client.resolve_channel(q)
+            items = client.channel_videos(channel.get("uploads", ""), videos)
+        except PublicAPIError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"channel": channel, "videos": items}
 
     @app.delete("/api/auth/accounts/{account}")
     def delete_account(account: str) -> dict[str, Any]:

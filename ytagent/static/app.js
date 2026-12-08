@@ -912,6 +912,12 @@ async function loadSettings() {
   if (publicUrl) publicUrl.value = data.youtube.public_url || "";
   const redirectHint = $("#redirect-hint");
   if (redirectHint) redirectHint.textContent = `redirect: ${data.youtube.redirect_uri}`;
+  const keyStatus = $("#yt-key-status");
+  if (keyStatus) {
+    keyStatus.textContent = data.youtube.public_key_set
+      ? "API key tersimpan (mode baca)."
+      : "Belum ada API key.";
+  }
   const tip = $("#client-tip");
   if (tip) {
     const remote = !["localhost", "127.0.0.1", "::1"].includes(location.hostname);
@@ -1244,6 +1250,76 @@ async function saveClientSecret() {
   }
 }
 
+function renderPublicChannel(data) {
+  const channel = data.channel || {};
+  const videos = data.videos || [];
+  $("#yt-public-result").innerHTML = `
+    <div class="channel-card">
+      ${channel.thumbnail ? `<img src="${esc(channel.thumbnail)}" alt="" />` : '<div class="channel-avatar"></div>'}
+      <div class="channel-body">
+        <strong>${esc(channel.title || "")}</strong>
+        <span class="hint mono">${esc(channel.id || "")}</span>
+      </div>
+      <div class="channel-stats">
+        <span>${esc(channel.subscribers ?? "—")} subs</span>
+        <span>${esc(channel.videos ?? "—")} video</span>
+      </div>
+    </div>
+    <div class="video-list">
+      ${videos
+        .map(
+          (video) => `
+        <div class="video-row">
+          ${video.thumbnail ? `<img src="${esc(video.thumbnail)}" alt="" />` : '<div class="channel-avatar"></div>'}
+          <div class="video-meta">
+            <strong>${esc(video.title)}</strong>
+            <span class="hint">${esc(video.views ?? "—")} views · ${esc((video.published_at || "").slice(0, 10))}</span>
+          </div>
+          <button class="ghost mini" data-idea="${esc(video.title)}">Jadikan ide</button>
+        </div>`,
+        )
+        .join("")}
+    </div>`;
+}
+
+async function saveYouTubeKey() {
+  const key = $("#yt-api-key").value.trim();
+  if (!key) {
+    toast("Tempel API key dulu.", "error");
+    return;
+  }
+  const button = $("#btn-save-yt-key");
+  setBusy(button, true);
+  try {
+    await api("/api/youtube/api-key", { method: "POST", body: JSON.stringify({ api_key: key }) });
+    $("#yt-api-key").value = "";
+    toast("API key tersimpan dan valid.");
+    await loadSettings();
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function lookupPublicChannel() {
+  const q = $("#yt-lookup").value.trim();
+  if (!q) {
+    toast("Isi URL channel, @handle, atau ID channel.", "error");
+    return;
+  }
+  const button = $("#btn-yt-lookup");
+  setBusy(button, true);
+  try {
+    const data = await api(`/api/youtube/public/channel?q=${encodeURIComponent(q)}`);
+    renderPublicChannel(data);
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
 async function connectYouTube() {
   if (!state.settings?.youtube?.client_secret) {
     go("settings");
@@ -1318,6 +1394,39 @@ function bindEvents() {
     if (button) selectProvider(button.dataset.provider);
   });
   $("#btn-save-secret").addEventListener("click", saveClientSecret);
+  $("#btn-save-yt-key").addEventListener("click", saveYouTubeKey);
+  $("#btn-clear-yt-key").addEventListener("click", async () => {
+    try {
+      await api("/api/youtube/api-key", { method: "DELETE" });
+      toast("API key dihapus.");
+      await loadSettings();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  $("#btn-yt-lookup").addEventListener("click", lookupPublicChannel);
+  $("#yt-lookup").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") lookupPublicChannel();
+  });
+  $("#yt-public-result").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-idea]");
+    if (!button) return;
+    try {
+      await api("/api/plan", {
+        method: "POST",
+        body: JSON.stringify({
+          topics: [button.dataset.idea],
+          days: 14,
+          per_week: 1,
+          account: "default",
+        }),
+      });
+      toast("Ide ditambahkan ke kalender.");
+      await Promise.all([loadSlots(), loadOverview()]);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
   $("#btn-copy-redirect").addEventListener("click", async () => {
     const uri = state.settings?.youtube?.redirect_uri;
     if (!uri) return;
