@@ -358,3 +358,51 @@ def test_forwarded_headers_shape_redirect(client) -> None:
         headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "studio.example"},
     )
     assert response.json()["youtube"]["redirect_uri"] == "https://studio.example/api/auth/callback"
+
+
+def test_test_llm_reports_unreachable_base_url(client) -> None:
+    response = client.post(
+        "/api/settings/test-llm",
+        json={"base_url": "http://127.0.0.1:9/v1", "model": "m1", "api_key": "sk-test"},
+    )
+    assert response.status_code == 400
+    assert "Tidak bisa menghubungi" in response.json()["detail"]
+
+
+def test_friendly_llm_error_maps_quota(settings) -> None:
+    from ytagent.llm import LLMError
+    from ytagent.web import _friendly_llm_error
+
+    exc = LLMError('LLM request failed: HTTP 429 {"error":{"type":"insufficient_quota"}}')
+    message = _friendly_llm_error(exc, settings)
+    assert "Kuota" in message
+    assert "Groq" in message
+
+
+def test_llm_verified_flag_follows_record(settings, tmp_path, monkeypatch) -> None:
+    from dataclasses import replace
+
+    for key in ("YTAGENT_LLM_API_KEY", "YTAGENT_LLM_BASE_URL", "YTAGENT_LLM_MODEL"):
+        monkeypatch.setenv(key, "")
+    configured = replace(settings, llm_api_key="sk-test")
+    record = configured.db_path.parent / "llm_verified.json"
+    record.write_text(
+        json.dumps({"base_url": configured.llm_base_url, "model": configured.llm_model, "at": "now"})
+    )
+    app = create_app(configured, env_file=tmp_path / ".env")
+    with TestClient(app) as test_client:
+        assert test_client.get("/api/settings").json()["llm"]["verified"] is True
+        assert test_client.get("/api/config").json()["llm_verified"] is True
+
+        saved = test_client.post(
+            "/api/settings/llm",
+            json={
+                "base_url": configured.llm_base_url,
+                "model": configured.llm_model,
+                "api_key": "sk-test",
+                "timezone": "UTC",
+            },
+        )
+        assert saved.status_code == 200
+        assert not record.exists()
+        assert test_client.get("/api/settings").json()["llm"]["verified"] is False

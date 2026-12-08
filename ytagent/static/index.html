@@ -300,42 +300,84 @@
             <div class="panel">
               <div class="panel-head"><h2>LLM</h2><span class="pill" id="set-llm-pill">—</span></div>
               <p class="hint">
-                Dipakai untuk draft metadata, agent, dan analisis frame. Semua provider
-                OpenAI-compatible bisa dipakai, termasuk Ollama lokal.
+                Tiga langkah saja. Tanpa key, draft metadata tetap dibuat dari template offline.
               </p>
-              <form class="form-grid" id="llm-form">
-                <label class="span-2">Preset
-                  <select id="llm-preset">
-                    <option value="">— pilih preset —</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="openrouter">OpenRouter</option>
-                    <option value="groq">Groq</option>
-                    <option value="together">Together</option>
-                    <option value="ollama">Ollama (lokal)</option>
-                    <option value="custom">Custom</option>
-                  </select>
-                </label>
-                <label class="span-2">Base URL
-                  <input name="base_url" placeholder="https://api.openai.com/v1" />
-                </label>
-                <label>Model
-                  <input name="model" placeholder="gpt-4o-mini" />
-                </label>
-                <label>Bahasa
-                  <input name="language" placeholder="id" />
-                </label>
-                <label>Timezone
-                  <input name="timezone" placeholder="Asia/Jakarta" />
-                </label>
-                <label class="span-2">API key
-                  <input type="password" name="api_key" id="llm-key" autocomplete="off"
-                    placeholder="biarkan kosong untuk mempertahankan key yang tersimpan" />
-                </label>
-                <div class="form-actions span-2">
-                  <button type="button" class="ghost" id="btn-test-llm">Tes koneksi</button>
-                  <button type="submit" class="primary">Simpan</button>
+
+              <div class="quick-steps">
+                <div class="quick-step">
+                  <span class="step-no">1</span>
+                  <div class="step-body">
+                    <strong>Pilih provider</strong>
+                    <div class="provider-grid" id="provider-grid">
+                      <button type="button" class="provider" data-provider="openrouter">
+                        <span class="provider-name">OpenRouter</span>
+                        <span class="provider-note">Ada model gratis</span>
+                      </button>
+                      <button type="button" class="provider" data-provider="groq">
+                        <span class="provider-name">Groq</span>
+                        <span class="provider-note">Gratis, cepat</span>
+                      </button>
+                      <button type="button" class="provider" data-provider="openai">
+                        <span class="provider-name">OpenAI</span>
+                        <span class="provider-note">Berbayar</span>
+                      </button>
+                      <button type="button" class="provider" data-provider="ollama">
+                        <span class="provider-name">Ollama</span>
+                        <span class="provider-note">Lokal, tanpa key</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </form>
+
+                <div class="quick-step">
+                  <span class="step-no">2</span>
+                  <div class="step-body">
+                    <strong>Tempel API key</strong>
+                    <input id="quick-key" type="password" autocomplete="off" placeholder="sk-…" />
+                    <p class="hint" id="quick-key-hint">
+                      Belum punya key?
+                      <a id="quick-key-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener">Buat key OpenRouter</a>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="quick-step">
+                  <span class="step-no">3</span>
+                  <div class="step-body">
+                    <strong>Simpan &amp; tes</strong>
+                    <p class="hint" id="quick-summary">OpenRouter · openai/gpt-4o-mini</p>
+                    <button type="button" class="primary" id="btn-quick-save">Simpan &amp; tes koneksi</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="quick-result" class="stack"></div>
+
+              <details class="details" id="llm-advanced">
+                <summary>Pengaturan lanjutan (base URL, model, bahasa, timezone)</summary>
+                <form class="form-grid" id="llm-form">
+                  <label class="span-2">Base URL
+                    <input name="base_url" placeholder="https://api.openai.com/v1" />
+                  </label>
+                  <label class="span-2">Model
+                    <input name="model" placeholder="gpt-4o-mini" />
+                  </label>
+                  <label>Bahasa
+                    <input name="language" placeholder="id" />
+                  </label>
+                  <label>Timezone
+                    <input name="timezone" placeholder="Asia/Jakarta" />
+                  </label>
+                  <label class="span-2">API key baru (opsional)
+                    <input type="password" name="api_key" id="llm-key" autocomplete="off"
+                      placeholder="biarkan kosong untuk mempertahankan key yang tersimpan" />
+                  </label>
+                  <div class="form-actions span-2">
+                    <button type="button" class="ghost" id="btn-test-llm">Tes koneksi</button>
+                    <button type="submit" class="primary">Simpan lanjutan</button>
+                  </div>
+                </form>
+              </details>
               <p class="hint">Key disimpan di <span class="mono" id="set-env-path">.env</span> dengan permission 0600 dan tidak pernah dikirim balik ke browser.</p>
               <div id="llm-result" class="stack"></div>
             </div>

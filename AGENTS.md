@@ -56,6 +56,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   Live settings live in `app.state.settings`; `POST /api/settings/llm` rewrites `.env` and
   swaps that object, so never capture the `settings` argument in request closures.
   OAuth flows are kept in `app.state.oauth_flows` (in-memory, single process).
+  Successful LLM tests write `data/llm_verified.json`; saving settings or a failed test
+  deletes it, and `/api/config` exposes `llm_verified` so the UI never claims a key works
+  without evidence.
   `_public_base()` builds the OAuth redirect from `YTAGENT_PUBLIC_URL`, then
   `X-Forwarded-Proto/Host`, then `request.base_url`; keep that order so the URI registered
   in Google Cloud actually matches.
@@ -89,6 +92,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   it publicly without an authenticating reverse proxy.
 - `/api/download` is built on demand from the working tree. Keep `EXCLUDED_DIRS` /
   `EXCLUDED_NAMES` current whenever a new secret or data path is added.
+- LLM errors are rewritten by `_friendly_llm_error()` (401/403, 404, 429 quota vs rate
+  limit, connection). `LLM` raises with the provider's response body so quota errors are
+  distinguishable; never log or return the key.
 - `/api/settings` must never return `llm_api_key` or client secrets. `_write_env` only
   replaces known keys and writes mode `0600`; tests pass `env_file` so they never touch the
   real `.env`.

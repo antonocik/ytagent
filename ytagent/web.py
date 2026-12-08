@@ -152,6 +152,57 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     os.chmod(path, 0o600)
 
 
+def _verification_path(settings: Settings) -> Path:
+    return settings.db_path.parent / "llm_verified.json"
+
+
+def _read_verification(settings: Settings) -> dict[str, Any]:
+    try:
+        return json.loads(_verification_path(settings).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_verification(settings: Settings, base_url: str, model: str) -> None:
+    path = _verification_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    path.write_text(json.dumps({"base_url": base_url, "model": model, "at": stamp}))
+    os.chmod(path, 0o600)
+
+
+def _clear_verification(settings: Settings) -> None:
+    _verification_path(settings).unlink(missing_ok=True)
+
+
+def _llm_verified(settings: Settings) -> bool:
+    record = _read_verification(settings)
+    return bool(
+        settings.llm_api_key
+        and record.get("base_url") == settings.llm_base_url
+        and record.get("model") == settings.llm_model
+    )
+
+
+def _friendly_llm_error(exc: Exception, probe: Settings) -> str:
+    message = str(exc)
+    lowered = message.lower()
+    if "401" in message or "403" in message:
+        return "API key ditolak oleh provider (401/403). Cek key dan pastikan providernya sesuai."
+    if "404" in message:
+        return f"Model '{probe.llm_model}' atau base URL tidak ditemukan (404). Coba model lain."
+    if "429" in message:
+        if "insufficient_quota" in lowered or "exceeded your current quota" in lowered:
+            return (
+                "Kuota/billing provider habis. Isi saldo di provider itu, atau pakai Groq "
+                "(gratis) / model gratis OpenRouter."
+            )
+        return "Rate limit provider tercapai (429). Tunggu sebentar atau ganti model."
+    if "connect" in lowered or "timeout" in lowered or "timed out" in lowered:
+        return f"Tidak bisa menghubungi {probe.llm_base_url}. Cek koneksi internet atau base URL."
+    return message
+
+
 def _public_base(request: Request, current: Settings) -> str:
     if current.public_url:
         return current.public_url
@@ -206,6 +257,7 @@ def create_app(
             "style": app.state.settings.style,
             "llm_model": app.state.settings.llm_model,
             "llm_configured": bool(app.state.settings.llm_api_key),
+            "llm_verified": _llm_verified(app.state.settings),
             "video_provider": app.state.settings.video_provider,
             "video_configured": bool(app.state.settings.video_api_key),
             "default_privacy": app.state.settings.default_privacy,
@@ -451,6 +503,8 @@ def create_app(
                 "base_url": current.llm_base_url,
                 "model": current.llm_model,
                 "key_set": bool(current.llm_api_key),
+                "verified": _llm_verified(current),
+                "verified_at": _read_verification(current).get("at") if _llm_verified(current) else None,
                 "language": current.language,
                 "timezone": current.timezone_name,
             },
@@ -491,15 +545,22 @@ def create_app(
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
         os.environ.update(values)
-        try:
-            app.state.settings = Settings.load()
-        except Exception as exc:  # invalid timezone or dotenv issue
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
         current = app.state.settings
+        app.state.settings = replace(
+            current,
+            llm_base_url=values["YTAGENT_LLM_BASE_URL"],
+            llm_model=values["YTAGENT_LLM_MODEL"],
+            llm_api_key=values.get("YTAGENT_LLM_API_KEY", current.llm_api_key),
+            language=values["YTAGENT_LANGUAGE"],
+            timezone=ZoneInfo(values["YTAGENT_TIMEZONE"]),
+        )
+        current = app.state.settings
+        _clear_verification(current)
         return {
             "ok": True,
             "model": current.llm_model,
             "key_set": bool(current.llm_api_key),
+            "verified": False,
             "timezone": current.timezone_name,
         }
 
@@ -521,7 +582,9 @@ def create_app(
         try:
             reply = llm.chat([{"role": "user", "content": "Reply with the single word: OK"}])
         except LLMError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _clear_verification(app.state.settings)
+            raise HTTPException(status_code=400, detail=_friendly_llm_error(exc, probe)) from exc
+        _write_verification(app.state.settings, probe.llm_base_url, probe.llm_model)
         return {"ok": True, "model": probe.llm_model, "reply": (reply.get("content") or "").strip()[:200]}
 
     @app.post("/api/settings/youtube")
@@ -535,7 +598,7 @@ def create_app(
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
         os.environ.update(values)
-        app.state.settings = Settings.load()
+        app.state.settings = replace(app.state.settings, public_url=public_url)
         return {"ok": True, "public_url": app.state.settings.public_url}
 
     @app.post("/api/settings/client-secret")

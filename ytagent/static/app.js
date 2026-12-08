@@ -20,13 +20,41 @@ const VIEW_META = {
   settings: ["Pengaturan", "KONEKSI & KONFIGURASI"],
 };
 
-const LLM_PRESETS = {
-  openai: { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
-  openrouter: { base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
-  groq: { base_url: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
-  together: { base_url: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
-  ollama: { base_url: "http://localhost:11434/v1", model: "llama3.1", key: "ollama" },
-  custom: {},
+const LLM_PROVIDERS = {
+  openrouter: {
+    label: "OpenRouter",
+    base_url: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-4o-mini",
+    placeholder: "sk-or-v1-…",
+    key_url: "https://openrouter.ai/keys",
+    key_label: "Buat key OpenRouter",
+  },
+  groq: {
+    label: "Groq",
+    base_url: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    placeholder: "gsk_…",
+    key_url: "https://console.groq.com/keys",
+    key_label: "Buat key Groq",
+  },
+  openai: {
+    label: "OpenAI",
+    base_url: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    placeholder: "sk-…",
+    key_url: "https://platform.openai.com/api-keys",
+    key_label: "Buat key OpenAI",
+  },
+  ollama: {
+    label: "Ollama",
+    base_url: "http://localhost:11434/v1",
+    model: "llama3.1",
+    key: "ollama",
+    placeholder: "tidak perlu key",
+    no_key: true,
+    key_url: "https://ollama.com/download",
+    key_label: "",
+  },
 };
 
 const STATUS_ORDER = [
@@ -133,9 +161,19 @@ async function loadConfig() {
   state.config = await api("/api/config");
   const config = state.config;
   $("#pill-timezone").textContent = config.timezone;
-  $("#agent-model").textContent = config.llm_configured ? config.llm_model : "LLM belum diset";
-  $("#llm-dot").className = `dot ${config.llm_configured ? "ok" : "off"}`;
-  $("#llm-label").textContent = config.llm_configured ? `LLM · ${config.llm_model}` : "LLM belum diset";
+  $("#agent-model").textContent = config.llm_configured
+    ? config.llm_verified
+      ? config.llm_model
+      : `${config.llm_model} (belum dites)`
+    : "LLM belum diset";
+  $("#llm-dot").className = `dot ${
+    config.llm_configured ? (config.llm_verified ? "ok" : "warn") : "off"
+  }`;
+  $("#llm-label").textContent = config.llm_configured
+    ? config.llm_verified
+      ? `LLM · ${config.llm_model}`
+      : "LLM · belum dites"
+    : "LLM belum diset";
   $("#yt-dot").className = `dot ${config.accounts.length ? "ok" : "off"}`;
   $("#yt-label").textContent = config.accounts.length
     ? `YouTube · ${config.accounts.join(", ")}`
@@ -722,7 +760,7 @@ function renderSetup() {
   const config = state.config;
   const banner = $("#setup-banner");
   if (!config || !banner) return;
-  const needsLLM = !config.llm_configured;
+  const needsLLM = !config.llm_verified;
   const needsYT = !config.accounts.length;
   if (!needsLLM && !needsYT) {
     banner.innerHTML = "";
@@ -735,10 +773,14 @@ function renderSetup() {
       ? `<div class="setup-card">
           <span class="setup-icon"><svg class="icon"><use href="#i-spark" /></svg></span>
           <div class="setup-body">
-            <strong>LLM belum diset</strong>
-            <p>Draft metadata dan agent butuh API key. Bisa OpenAI, OpenRouter, Groq, atau Ollama.</p>
+            <strong>${config.llm_configured ? "LLM belum dites" : "LLM belum diset"}</strong>
+            <p>${
+              config.llm_configured
+                ? "Key sudah tersimpan tetapi belum lolos tes. Buka Pengaturan dan klik Simpan & tes."
+                : "Draft metadata dan agent butuh API key. Bisa OpenAI, OpenRouter, Groq, atau Ollama."
+            }</p>
           </div>
-          <button class="primary" data-setup="llm">Atur LLM</button>
+          <button class="primary" data-setup="llm">${config.llm_configured ? "Tes LLM" : "Atur LLM"}</button>
         </div>`
       : "",
     needsYT
@@ -783,8 +825,12 @@ async function loadSettings() {
   state.settings = data;
 
   const llmPill = $("#set-llm-pill");
-  llmPill.textContent = data.llm.key_set ? `${data.llm.model} · siap` : "belum diset";
-  llmPill.classList.toggle("accent", !data.llm.key_set);
+  llmPill.textContent = !data.llm.key_set
+    ? "belum diset"
+    : data.llm.verified
+      ? `${data.llm.model} · siap`
+      : "belum dites";
+  llmPill.classList.toggle("accent", !data.llm.verified);
 
   const ytPill = $("#set-yt-pill");
   ytPill.textContent = data.youtube.accounts.length
@@ -801,6 +847,25 @@ async function loadSettings() {
     ? "key tersimpan — biarkan kosong untuk mempertahankan"
     : "sk-… / key provider Anda";
   $("#set-env-path").textContent = data.env_file;
+
+  const providerKey = Object.keys(LLM_PROVIDERS).find(
+    (name) => LLM_PROVIDERS[name].base_url === data.llm.base_url,
+  );
+  if (providerKey) {
+    selectProvider(providerKey);
+    $("#quick-summary").textContent = `${LLM_PROVIDERS[providerKey].label} · ${data.llm.model}`;
+  } else {
+    state.provider = null;
+    $$("#provider-grid .provider").forEach((element) => element.classList.remove("active"));
+    $("#quick-summary").textContent = `Kustom · ${data.llm.base_url} · ${data.llm.model}`;
+    $("#quick-key").disabled = false;
+    $("#quick-key-hint").classList.remove("hidden");
+  }
+  $("#quick-key").placeholder = data.llm.key_set
+    ? "key tersimpan — kosongkan untuk memakai key itu"
+    : providerKey
+      ? LLM_PROVIDERS[providerKey].placeholder
+      : "sk-…";
 
   $("#yt-status").innerHTML = [
     statusRow(
@@ -829,6 +894,116 @@ async function loadSettings() {
       : '{"installed":{"client_id":"...","client_secret":"..."}}';
   }
   return data;
+}
+
+
+function selectProvider(name) {
+  const provider = LLM_PROVIDERS[name];
+  if (!provider) return;
+  state.provider = name;
+  $$("#provider-grid .provider").forEach((element) => {
+    element.classList.toggle("active", element.dataset.provider === name);
+  });
+  const keyInput = $("#quick-key");
+  keyInput.placeholder = provider.placeholder;
+  keyInput.disabled = Boolean(provider.no_key);
+  if (provider.no_key) keyInput.value = "";
+  $("#quick-key-hint").classList.toggle("hidden", Boolean(provider.no_key));
+  const link = $("#quick-key-link");
+  if (link && provider.key_url) {
+    link.href = provider.key_url;
+    link.textContent = provider.key_label;
+  }
+  $("#quick-summary").textContent = `${provider.label} · ${provider.model}`;
+  const form = $("#llm-form");
+  form.base_url.value = provider.base_url;
+  form.model.value = provider.model;
+}
+
+function quickPayload() {
+  const provider = LLM_PROVIDERS[state.provider] || LLM_PROVIDERS.openrouter;
+  const typed = ($("#quick-key").value || "").trim();
+  return {
+    base_url: provider.base_url,
+    model: provider.model,
+    api_key: provider.no_key ? provider.key : typed || null,
+    language: state.settings?.llm?.language || "id",
+    timezone: state.settings?.llm?.timezone || "UTC",
+  };
+}
+
+async function saveQuickPayload(payload) {
+  await api("/api/settings/llm", { method: "POST", body: JSON.stringify(payload) });
+  await Promise.all([loadConfig(), loadSettings()]);
+}
+
+async function saveAnyway(payload) {
+  try {
+    await saveQuickPayload(payload);
+    toast("Pengaturan disimpan tanpa tes.");
+    $("#quick-result").innerHTML = `
+      <div class="result">
+        <div class="result-title">Disimpan</div>
+        <p class="hint">Klik <strong>Tes koneksi</strong> nanti untuk memastikan key benar.</p>
+      </div>`;
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function quickSave() {
+  const payload = quickPayload();
+  if (!payload.api_key && !state.settings?.llm?.key_set) {
+    toast("Tempel API key dulu, atau pilih Ollama.", "error");
+    $("#quick-key").focus();
+    return;
+  }
+  const button = $("#btn-quick-save");
+  setBusy(button, true);
+  $("#quick-result").innerHTML = `<div class="result"><p class="hint">Menguji ${esc(payload.model)}…</p></div>`;
+  try {
+    const test = await api("/api/settings/test-llm", {
+      method: "POST",
+      body: JSON.stringify({
+        base_url: payload.base_url,
+        model: payload.model,
+        api_key: payload.api_key,
+      }),
+    });
+    await saveQuickPayload(payload);
+    $("#quick-key").value = "";
+    $("#quick-result").innerHTML = `
+      <div class="result">
+        <div class="result-head">
+          <div class="result-title">LLM aktif</div>
+          <span class="badge">${esc(payload.model)}</span>
+        </div>
+        <p class="hint">Draft dan agent sekarang memakai model ini. Jawaban tes: ${esc((test.reply || "ok").slice(0, 80))}</p>
+      </div>`;
+    toast(`LLM aktif: ${payload.model}`);
+  } catch (error) {
+    $("#quick-result").innerHTML = `
+      <div class="result">
+        <div class="result-title" style="color:var(--red)">Belum berhasil</div>
+        <p class="hint">${esc(error.message)}</p>
+        <div class="form-actions" style="justify-content: flex-start">
+          ${
+            /kuota|429|billing/i.test(error.message) && state.provider !== "groq"
+              ? '<button class="ghost mini" id="btn-switch-groq">Pakai Groq (gratis)</button>'
+              : ""
+          }
+          <button class="ghost mini" id="btn-save-anyway">Simpan tanpa tes</button>
+        </div>
+      </div>`;
+    $("#btn-save-anyway").addEventListener("click", () => saveAnyway(payload));
+    $("#btn-switch-groq")?.addEventListener("click", () => {
+      selectProvider("groq");
+      $("#quick-key").focus();
+      toast("Buat key Groq gratis di console.groq.com/keys, lalu tempel di sini.", "info");
+    });
+  } finally {
+    setBusy(button, false);
+  }
 }
 
 async function saveLLM(event) {
@@ -968,15 +1143,6 @@ async function checkYouTube() {
   }
 }
 
-function applyLLMPreset() {
-  const preset = LLM_PRESETS[$("#llm-preset").value];
-  if (!preset) return;
-  const form = $("#llm-form");
-  if (preset.base_url) form.base_url.value = preset.base_url;
-  if (preset.model) form.model.value = preset.model;
-  if (preset.key) $("#llm-key").value = preset.key;
-}
-
 /* ---------------- events ---------------- */
 function bindEvents() {
   $$("[data-go]").forEach((button) => button.addEventListener("click", () => go(button.dataset.go)));
@@ -995,8 +1161,12 @@ function bindEvents() {
   $("#skill-close").addEventListener("click", () => $("#skill-reader").classList.add("hidden"));
   $("#mimic-form").addEventListener("submit", runMimic);
   $("#llm-form").addEventListener("submit", saveLLM);
-  $("#llm-preset").addEventListener("change", applyLLMPreset);
   $("#btn-test-llm").addEventListener("click", testLLM);
+  $("#btn-quick-save").addEventListener("click", quickSave);
+  $("#provider-grid").addEventListener("click", (event) => {
+    const button = event.target.closest(".provider");
+    if (button) selectProvider(button.dataset.provider);
+  });
   $("#btn-save-secret").addEventListener("click", saveClientSecret);
   $("#btn-save-url").addEventListener("click", savePublicUrl);
   $("#btn-connect-yt").addEventListener("click", connectYouTube);

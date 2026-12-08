@@ -245,10 +245,23 @@ API-nya JSON biasa (`/api/overview`, `/api/slots`, `/api/videos`, `/api/skills`,
 
 Buka **Pengaturan**:
 
-1. **LLM** — pilih preset (OpenAI, OpenRouter, Groq, Together, Ollama) atau isi base URL
-   sendiri, tempel API key, lalu **Tes koneksi**. Kalau berhasil, **Simpan**; key ditulis ke
-   `.env` (mode `0600`) dan langsung dipakai tanpa restart. Key tidak pernah dikirim balik ke
-   browser.
+1. **LLM** — tiga langkah:
+   1. pilih provider (OpenRouter, Groq, OpenAI, atau Ollama lokal);
+   2. tempel API key — tautan "Buat key" langsung ke halaman key provider;
+   3. **Simpan & tes koneksi**. Tes dijalankan dulu; kalau lolos, key ditulis ke `.env`
+      (mode `0600`) dan langsung aktif tanpa restart.
+
+   | Provider | Cocok untuk | Catatan |
+   | --- | --- | --- |
+   | Groq | mulai cepat, gratis | daftar di `console.groq.com/keys` |
+   | OpenRouter | banyak model, ada yang gratis | `openrouter.ai/keys` |
+   | OpenAI | kualitas terbaik | butuh saldo/billing |
+   | Ollama | offline, tanpa key | `ollama serve` + `ollama pull llama3.1` |
+
+   Status di sidebar jujur: merah = belum ada key, kuning = key tersimpan tapi belum lolos
+   tes, hijau = terverifikasi. Kalau tes gagal, pesannya diterjemahkan (401 key salah,
+   404 model tidak ada, 429 kuota habis, koneksi gagal) dan ada tombol **Pakai Groq (gratis)**.
+   Opsi base URL, model, bahasa, dan timezone tetap ada di **Pengaturan lanjutan**.
 2. **YouTube** — tempel isi `client_secret.json` dari Google Cloud, simpan, lalu klik
    **Hubungkan dengan Google**. Callback memakai `<alamat-studio>/api/auth/callback`; daftarkan
    URI itu di OAuth client, atau pakai client tipe **Desktop** dan jalankan Studio di

@@ -64,7 +64,8 @@ class LLM:
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=payload,
             )
-            response.raise_for_status()
+            if response.status_code >= 400:
+                raise LLMError(f"LLM request failed: HTTP {response.status_code} {response.text[:300]}")
             data = response.json()
             message = data["choices"][0]["message"]
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
