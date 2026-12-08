@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import asdict, is_dataclass, replace
 from datetime import datetime, time, timezone
 from pathlib import Path
@@ -169,6 +170,33 @@ def _client_type(path: Path) -> str:
     return ""
 
 
+ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _check_account(account: str) -> str:
+    if not ACCOUNT_RE.match(account):
+        raise HTTPException(status_code=400, detail="nama akun tidak valid")
+    return account
+
+
+def _channel_cache_path(settings: Settings, account: str) -> Path:
+    return settings.db_path.parent / "channels" / f"{account}.json"
+
+
+def _read_channel_cache(settings: Settings, account: str) -> dict[str, Any] | None:
+    try:
+        return json.loads(_channel_cache_path(settings, account).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_channel_cache(settings: Settings, account: str, info: dict[str, Any]) -> None:
+    path = _channel_cache_path(settings, account)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(info))
+    os.chmod(path, 0o600)
+
+
 def _normalize_public_url(value: str) -> str:
     raw = value.strip().rstrip("/")
     if not raw:
@@ -319,6 +347,7 @@ def create_app(
             "skills": SkillLibrary([app.state.settings.skills_dir]).names(),
             "voice_configured": app.state.settings.voice_file.is_file(),
             "accounts": accounts,
+            "channel": _read_channel_cache(app.state.settings, accounts[0]) if accounts else None,
             "db_path": str(app.state.settings.db_path),
         }
 
@@ -742,8 +771,21 @@ def create_app(
         os.chmod(token_path, 0o600)
         return {"ok": True, "account": account}
 
+    @app.delete("/api/auth/accounts/{account}")
+    def delete_account(account: str) -> dict[str, Any]:
+        safe = _check_account(account)
+        current = app.state.settings
+        try:
+            token_path = current.token_path(safe)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        token_path.unlink(missing_ok=True)
+        _channel_cache_path(current, safe).unlink(missing_ok=True)
+        return {"ok": True, "account": safe}
+
     @app.get("/api/channel")
     def channel(account: str = "default", store: Store = Depends(get_store)) -> dict[str, Any]:
+        account = _check_account(account)
         try:
             info = factory_for(store)(account).my_channel()
         except YouTubeError as exc:
@@ -753,7 +795,7 @@ def create_app(
         stats = info.get("statistics") or {}
         thumbnails = snippet.get("thumbnails") or {}
         thumb = (thumbnails.get("medium") or thumbnails.get("default") or {}).get("url")
-        return {
+        payload = {
             "account": account,
             "id": info.get("id"),
             "title": snippet.get("title"),
@@ -762,6 +804,8 @@ def create_app(
             "subscribers": stats.get("subscriberCount"),
             "videos": stats.get("videoCount"),
         }
+        _write_channel_cache(app.state.settings, account, payload)
+        return payload
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

@@ -79,6 +79,10 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
 
 ## Gotchas
 
+- Channel metadata fetched by `/api/channel` is cached in `data/channels/<account>.json`
+  (0600) and served from `/api/config` so the header can show the logged-in channel
+  without spending quota. `DELETE /api/auth/accounts/<account>` removes the token and the
+  cache entry.
 - `Store` opens sqlite with `check_same_thread=False`: FastAPI may close the per-request
   store from a different threadpool worker than the one that opened it.
 - The YouTube Data API cannot download videos. Duplication always needs a local master file.

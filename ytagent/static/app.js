@@ -174,6 +174,25 @@ async function loadConfig() {
       ? `LLM · ${config.llm_model}`
       : "LLM · belum dites"
     : "LLM belum diset";
+  const ytLogin = $("#yt-login");
+  if (ytLogin) {
+    const label = $("#yt-login-label");
+    const avatar = $("#yt-login-avatar");
+    const channel = config.channel;
+    ytLogin.classList.toggle("connected", config.accounts.length > 0);
+    if (config.accounts.length) {
+      label.textContent = channel?.title || config.accounts[0];
+      if (channel?.thumbnail) {
+        avatar.src = channel.thumbnail;
+        avatar.classList.remove("hidden");
+      }
+    } else {
+      label.textContent = "Login dengan YouTube";
+      avatar.classList.add("hidden");
+      avatar.removeAttribute("src");
+    }
+  }
+
   $("#yt-dot").className = `dot ${config.accounts.length ? "ok" : "off"}`;
   $("#yt-label").textContent = config.accounts.length
     ? `YouTube · ${config.accounts.join(", ")}`
@@ -424,7 +443,7 @@ async function loadVideos() {
         <p style="margin:0 0 6px">Belum ada akun YouTube terhubung.</p>
         <p class="hint" style="margin:0 0 14px">Butuh OAuth client dari Google Cloud, lalu setujui akses channel.</p>
         <div class="form-actions" style="justify-content:center">
-          <button class="primary" id="video-connect">Hubungkan YouTube</button>
+          <button class="primary" id="video-connect">Login dengan YouTube</button>
           <button class="ghost" id="video-settings">Buka Pengaturan</button>
         </div>
       </div>`;
@@ -790,7 +809,7 @@ function renderSetup() {
             <strong>YouTube belum terhubung</strong>
             <p>Hubungkan channel supaya upload, jadwal, dan edit metadata aktif.</p>
           </div>
-          <button class="primary" data-setup="yt">Hubungkan YouTube</button>
+          <button class="primary" data-setup="yt">Login dengan YouTube</button>
         </div>`
       : "",
   ].join("");
@@ -801,7 +820,7 @@ function renderSetup() {
 async function connectFromVideo() {
   if (!state.settings?.youtube?.client_secret) {
     go("settings");
-    toast("Tempel client_secret.json dulu, lalu klik Hubungkan dengan Google.", "info");
+    toast("Tempel client_secret.json dulu, lalu klik Login dengan YouTube.", "info");
     return;
   }
   go("settings");
@@ -1039,6 +1058,7 @@ async function loadChannel() {
           <span>${esc(info.subscribers ?? "—")} subs</span>
           <span>${esc(info.videos ?? "—")} video</span>
         </div>
+        <button class="ghost mini" data-logout="${esc(info.account || "")}">Keluar</button>
       </div>`;
   } catch (error) {
     box.innerHTML = `<div class="result"><p class="hint">Gagal membaca channel: ${esc(error.message)}</p></div>`;
@@ -1208,6 +1228,11 @@ async function saveClientSecret() {
 }
 
 async function connectYouTube() {
+  if (!state.settings?.youtube?.client_secret) {
+    go("settings");
+    toast("Tambahkan client_secret.json dulu, lalu klik Login dengan YouTube.", "info");
+    return;
+  }
   const button = $("#btn-connect-yt");
   setBusy(button, true);
   const tab = window.open("", "_blank");
@@ -1284,6 +1309,27 @@ function bindEvents() {
   $("#btn-exchange").addEventListener("click", exchangeRedirect);
   initSecretDrop();
   $("#btn-connect-yt").addEventListener("click", connectYouTube);
+  $("#yt-login").addEventListener("click", async () => {
+    if (state.config?.accounts?.length) {
+      go("settings");
+      return;
+    }
+    await connectYouTube();
+  });
+  $("#yt-channel").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-logout]");
+    if (!button) return;
+    try {
+      await api(`/api/auth/accounts/${encodeURIComponent(button.dataset.logout)}`, {
+        method: "DELETE",
+      });
+      toast("Akun YouTube dilepas.");
+      $("#yt-channel").innerHTML = "";
+      await Promise.all([loadConfig(), loadSettings()]);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
   $("#btn-check-yt").addEventListener("click", checkYouTube);
   $("#agent-form").addEventListener("submit", sendAgent);
   $$("#agent-chips button").forEach((button) =>

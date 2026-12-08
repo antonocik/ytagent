@@ -1637,3 +1637,48 @@ summary {
   color: var(--faint);
   white-space: nowrap;
 }
+
+/* ---------- youtube login button ---------- */
+.yt-login {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  max-width: 240px;
+}
+
+.yt-login:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.yt-login.connected {
+  border-color: rgba(80, 200, 120, 0.35);
+}
+
+.yt-login .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--red);
+  flex: none;
+}
+
+.yt-login img {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+.yt-login span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

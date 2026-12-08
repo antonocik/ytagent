@@ -106,6 +106,11 @@
             <h1 id="page-title">Dashboard</h1>
           </div>
           <div class="top-actions">
+            <button class="yt-login" id="yt-login" title="Login dengan akun YouTube">
+              <svg class="icon"><use href="#i-play" /></svg>
+              <img id="yt-login-avatar" class="hidden" alt="" />
+              <span id="yt-login-label">Login dengan YouTube</span>
+            </button>
             <span class="pill" id="pill-timezone">—</span>
             <a class="ghost" href="/api/download" download><svg class="icon"><use href="#i-download" /></svg>Download</a>
             <button class="ghost" id="btn-refresh"><svg class="icon"><use href="#i-refresh" /></svg>Muat ulang</button>
@@ -425,7 +430,7 @@
                     <strong>Hubungkan channel</strong>
                     <p class="hint mono" id="redirect-hint">redirect: —</p>
                     <div class="form-actions" style="justify-content: flex-start">
-                      <button class="primary" id="btn-connect-yt">Hubungkan dengan Google</button>
+                      <button class="primary" id="btn-connect-yt">Login dengan YouTube</button>
                       <button class="ghost" id="btn-check-yt">Cek status</button>
                     </div>
                     <details class="details">

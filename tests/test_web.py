@@ -490,3 +490,35 @@ def test_redirect_ignores_channel_url(settings, monkeypatch) -> None:
     with TestClient(app) as test_client:
         body = test_client.get("/api/auth/google-url").json()
     assert body["redirect_uri"] == "http://localhost:8000/api/auth/callback"
+
+
+def test_channel_endpoint_caches_metadata(client, settings) -> None:
+    data = client.get("/api/channel?account=default").json()
+    cache = settings.db_path.parent / "channels" / "default.json"
+    assert cache.is_file()
+    assert json.loads(cache.read_text())["title"] == data["title"]
+
+
+def test_logout_removes_token_and_cache(settings, tmp_path) -> None:
+    token = settings.token_path("default")
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text("{}")
+    cache = settings.db_path.parent / "channels" / "default.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"account": "default", "title": "Kopi"}))
+
+    app = create_app(settings, env_file=tmp_path / ".env")
+    with TestClient(app) as test_client:
+        config = test_client.get("/api/config").json()
+        assert config["channel"]["title"] == "Kopi"
+
+        response = test_client.delete("/api/auth/accounts/default")
+        assert response.status_code == 200
+        assert not token.exists()
+        assert not cache.exists()
+        assert test_client.get("/api/config").json()["accounts"] == []
+
+
+def test_logout_rejects_unsafe_account_name(client) -> None:
+    response = client.delete("/api/auth/accounts/bad.name")
+    assert response.status_code == 400

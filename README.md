@@ -277,6 +277,11 @@ Buka **Pengaturan**:
    **Public URL** hanya perlu diisi kalau Studio dibuka lewat domain lain; nilai
    `studio.youtube.com/...` ditolak karena itu URL channel, bukan URL Studio.
 
+Tombol **Login dengan YouTube** ada di kanan atas setiap halaman. Setelah berhasil, tombol
+menampilkan avatar dan nama channel; klik untuk membuka Pengaturan, dan **Keluar** tersedia
+di kartu channel untuk melepas akun. Nama channel di cache `data/channels/` supaya header
+tidak memanggil API setiap muat halaman.
+
 Selama LLM atau YouTube belum siap, dashboard menampilkan kartu pengingat dengan tombol
 **Atur LLM** dan **Hubungkan YouTube**. Tab Video juga punya tombol hubungkan sendiri, jadi
 tidak perlu mencari menu.
