@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+video = ["imageio-ffmpeg>=0.5"]
 
 [project.scripts]
 ytagent = "ytagent.cli:main"

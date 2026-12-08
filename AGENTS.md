@@ -33,7 +33,10 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   published. Upload failure is terminal (`failed`) to avoid double uploads; recovery is
   `ytagent retry <id>`.
 - `ytagent/repurpose.py` — metadata rewrite, duplicate, Shorts plan (ffmpeg command strings
-  only; the project does not run ffmpeg).
+  only; it does not execute them).
+- `ytagent/mimic.py` — owned/licensed video → frame analysis (vision LLM) → scene brief →
+  prompt → generated variations. `check_rights()` is the compliance gate; `DryRunGenerator`
+  keeps the flow usable without a paid video API.
 - `ytagent/tools.py` — tool registry used by both the agent and the CLI-adjacent paths.
   Handlers return JSON-serialisable dicts; exceptions are converted to `{"error": ...}`.
 - `ytagent/agent.py` — OpenAI-compatible tool-calling loop.
@@ -54,4 +57,11 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
 - `publishAt` must be timezone-aware and in the future; scheduling forces `privacyStatus=private`.
 - `update_metadata` sends the full snippet, because `videos.update` replaces the requested part.
 - Account names are restricted to `[A-Za-z0-9_-]` to keep token paths inside `tokens/`.
+- `mimic` never downloads third-party video and never copies frames/audio. It requires either
+  `--video-id` (ownership verified via the API) or an explicit `--rights own|licensed`
+  attestation, with `--license-ref` mandatory for licensed footage.
+- Frame extraction shells out to ffmpeg from `imageio-ffmpeg` (or `ffmpeg` on PATH); tests that
+  need it skip when no binary is available.
+- The Replicate adapter is the only video provider wired up; add another by implementing
+  `VideoGenerator` and extending `build_generator`.
 - `.env`, `tokens/`, and `client_secret*.json` are git-ignored; never commit them.

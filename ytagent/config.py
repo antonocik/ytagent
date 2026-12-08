@@ -26,6 +26,10 @@ class Settings:
     llm_model: str
     language: str = "id"
     style: str = "edukatif dan ramah"
+    video_provider: str = "replicate"
+    video_api_key: str = ""
+    video_model: str = "minimax/video-01"
+    video_api_url: str = "https://api.replicate.com/v1"
     default_privacy: str = "private"
     default_category_id: str = "22"
 
@@ -63,6 +67,10 @@ class Settings:
             llm_model=_env("YTAGENT_LLM_MODEL", "gpt-4o-mini"),
             language=_env("YTAGENT_LANGUAGE", "id"),
             style=_env("YTAGENT_STYLE", "edukatif dan ramah"),
+            video_provider=_env("YTAGENT_VIDEO_PROVIDER", "replicate"),
+            video_api_key=_env("YTAGENT_VIDEO_API_KEY", ""),
+            video_model=_env("YTAGENT_VIDEO_MODEL", "minimax/video-01"),
+            video_api_url=_env("YTAGENT_VIDEO_API_URL", "https://api.replicate.com/v1").rstrip("/"),
             default_privacy=_env("YTAGENT_DEFAULT_PRIVACY", "private"),
             default_category_id=_env("YTAGENT_DEFAULT_CATEGORY_ID", "22"),
         )

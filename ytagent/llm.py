@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -73,6 +74,23 @@ class LLM:
             "content": message.get("content") or "",
             "tool_calls": _normalise_tool_calls(message.get("tool_calls")),
         }
+
+    def describe_images(
+        self,
+        images: list[tuple[str, bytes]],
+        system: str,
+        user: str,
+        temperature: float = 0.4,
+    ) -> dict[str, Any]:
+        content: list[dict[str, Any]] = [{"type": "text", "text": user}]
+        for _name, data in images:
+            encoded = base64.b64encode(data).decode()
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
+        message = self.chat(
+            [{"role": "system", "content": system}, {"role": "user", "content": content}],
+            temperature=temperature,
+        )
+        return parse_json_object(message["content"])
 
     def complete_json(self, system: str, user: str, temperature: float = 0.6) -> dict[str, Any]:
         message = self.chat(

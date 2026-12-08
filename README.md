@@ -17,6 +17,7 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
 | Ubah judul/deskripsi/tag/privacy video sendiri | `update` |
 | Jadwalkan ulang video | `schedule` |
 | Duplikasi video ke channel lain yang kamu miliki | `duplicate` |
+| Video → prompt → video dari konten sendiri/berlisensi | `mimic` |
 | Rencana potongan Shorts + perintah ffmpeg | `shorts` |
 | Agent bahasa alami yang memakai semua tool di atas | `agent` |
 
@@ -47,6 +48,8 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
   dilampirkan, lalu verifikasi video sudah `public`.
 - `ytagent/youtube.py` — wrapper API dengan pemeriksaan kepemilikan video dan penghitung kuota.
 - `ytagent/repurpose.py` — tulis ulang metadata, duplikasi antar channel, rencana Shorts.
+- `ytagent/mimic.py` — analisis frame (vision LLM) → scene brief → prompt → video baru,
+  dengan pemeriksaan hak pakai dan adapter provider video (Replicate).
 - `ytagent/tools.py` + `ytagent/agent.py` — tool registry dan loop tool-calling LLM.
 - `ytagent/db.py` — state store (slot, audit log, kuota harian).
 
@@ -149,7 +152,34 @@ python -m ytagent shorts VIDEO_ID --file ./master/kopi-ep01.mp4 --clip-seconds 4
 
 Perintah `ffmpeg` yang dihasilkan bisa langsung dijalankan (butuh `ffmpeg` terpasang).
 
-### 7. Agent bahasa alami
+### 7. Video → prompt → video (konten sendiri / berlisensi)
+
+Menganalisis video sumber, membuat *scene brief*, lalu menghasilkan video **baru** dari brief
+tersebut. Frame, audio, dan elemen visual sumber tidak disalin.
+
+```bash
+# verifikasi kepemilikan lewat ID video di channel Anda
+python -m ytagent mimic --file ./master/ep01.mp4 --video-id VIDEO_ID \
+  --variations 2 --duration 8 --attach-slot 4
+
+# attestasi kepemilikan atau lisensi
+python -m ytagent mimic --file ./master/ep01.mp4 --rights own --variations 1
+python -m ytagent mimic --file ./footage.mp4 --rights licensed \
+  --license-ref "Kontrak #123 / lisensi Envato" --variations 1
+
+# tanpa API video: simpan prompt saja
+python -m ytagent mimic --file ./master/ep01.mp4 --rights own --dry-run
+```
+
+- Analisis frame memakai LLM vision (`YTAGENT_LLM_API_KEY`). Untuk melewati analisis,
+  berikan `--brief brief.json`.
+- Rendering memakai Replicate (`YTAGENT_VIDEO_PROVIDER`, `YTAGENT_VIDEO_MODEL`,
+  `YTAGENT_VIDEO_API_KEY`). Tanpa API key, perintah otomatis berjalan sebagai dry-run.
+- `--attach-slot N` memasang hasil pertama ke slot kalender dan langsung membuat draft metadata.
+- Butuh `ffmpeg`. Jika belum ada: `pip install imageio-ffmpeg`.
+- Agent juga punya tool `mimic_video` dengan guardrail yang sama.
+
+### 8. Agent bahasa alami
 
 ```bash
 python -m ytagent agent "buat kalender 3 video per minggu selama sebulan tentang kopi"
@@ -186,6 +216,16 @@ python -m ytagent tick --watch --interval 600
 
 ## Kepatuhan dan batasan
 
+### Yang sengaja tidak didukung
+
+- Mengunduh video dari channel lain (tidak ada yt-dlp/scraper) lalu meng-upload ulang.
+- Menyalin frame, audio, atau elemen visual video sumber secara identik.
+- Menghapus watermark atau memalsukan identitas/kepemilikan.
+
+Untuk memakai footage pihak lain, kamu harus punya izin/lisensi tertulis dan
+mencantumkannya lewat `--rights licensed --license-ref "..."`.
+
+
 - **Hanya konten milik sendiri.** Setiap operasi tulis memeriksa `channelId` video terhadap
   channel yang terautentikasi. Video channel lain ditolak (`OwnershipError`).
 - **API YouTube tidak bisa mengunduh video.** Karena itu `duplicate` mewajibkan file master
@@ -208,6 +248,8 @@ python -m ytagent tick --watch --interval 600
 | `belongs to channel UC...` | pakai `--account` yang benar |
 | `source file not found` | export master dari YouTube Studio, isi `--file` |
 | `set YTAGENT_LLM_API_KEY` | isi API key di `.env`, atau pakai CLI tanpa `agent` (fallback template tetap jalan) |
+| `ffmpeg not found` | `pip install imageio-ffmpeg` |
+| `mimic` hanya menghasilkan `.prompt.txt` | isi `YTAGENT_VIDEO_API_KEY`, atau memang sedang `--dry-run` |
 
 ## Pengembangan
 

@@ -67,7 +67,7 @@ def test_tool_schemas_are_openai_shaped() -> None:
     assert schema["function"]["name"] == "x"
 
 
-def _build(store, backend, settings):
+def _build(store, backend, settings, extra_tools=None):
     planner = ContentPlanner(store, llm=None, timezone=settings.timezone)
     scheduler = Scheduler(store, planner, lambda account: FakeClient(backend, store=store))
     return build_tools(
@@ -77,6 +77,7 @@ def _build(store, backend, settings):
         repurposer=Repurposer(llm=None),
         client_factory=lambda account: FakeClient(backend, store=store),
         settings=settings,
+        extra_tools=extra_tools,
     )
 
 
@@ -116,6 +117,13 @@ def test_duplicate_tool_requires_file(store, backend, settings, tmp_path) -> Non
         {"video_id": video_id, "source_file": str(tmp_path / "x.mp4"), "target_account": "second"},
     )
     assert "not found" in result["error"]
+
+
+def test_extra_tools_are_registered(store, backend, settings) -> None:
+    extra = Tool("mimic_video", "test", {"type": "object", "properties": {}}, lambda args: {"ok": True})
+    tools = _build(store, backend, settings, extra_tools=[extra])
+    assert "mimic_video" in tools.names()
+    assert tools.call("mimic_video", {}) == {"ok": True}
 
 
 def test_list_calendar_tool_parses_tags(store, backend, settings) -> None:

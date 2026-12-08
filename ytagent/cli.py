@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from datetime import datetime, time
 from pathlib import Path
 from typing import Any
@@ -11,10 +12,20 @@ from .agent import YouTubeAgent
 from .config import Settings
 from .db import Store
 from .llm import LLMError, build_llm
+from .mimic import (
+    DryRunGenerator,
+    MimicPipeline,
+    RightsError,
+    VideoToolError,
+    VisionAnalyser,
+    build_generator,
+    check_rights,
+    load_brief,
+)
 from .planner import ContentPlanner
 from .repurpose import Repurposer
 from .scheduler import Scheduler
-from .tools import build_tools, default_client_factory, parse_day, parse_when
+from .tools import Tool, build_tools, default_client_factory, parse_day, parse_when
 from .youtube import YouTubeClient, YouTubeError
 
 
@@ -228,6 +239,76 @@ def cmd_shorts(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _mimic(settings: Settings, store: Store, params: dict[str, Any]) -> dict[str, Any]:
+    source = Path(params["source_file"]).expanduser()
+    if not source.is_file():
+        raise ValueError(f"file not found: {source}")
+
+    attestation = check_rights(
+        video_id=params.get("video_id"),
+        rights=params.get("rights"),
+        license_ref=params.get("license_ref"),
+        account=params.get("account", "default"),
+        client_factory=default_client_factory(settings, store) if params.get("video_id") else None,
+        store=store,
+    )
+    brief = load_brief(params["brief"]) if params.get("brief") else None
+    llm = build_llm(settings)
+    vision = VisionAnalyser(llm) if llm else None
+    if brief is None and vision is None:
+        raise ValueError("set YTAGENT_LLM_API_KEY for frame analysis, or pass a brief file")
+
+    generator = build_generator(settings, dry_run=bool(params.get("dry_run")))
+    result = MimicPipeline(vision, generator, store=store).run(
+        source_file=source,
+        out_dir=params.get("out") or "data/mimic",
+        variations=int(params.get("variations", 1)),
+        frame_count=int(params.get("frames", 6)),
+        duration=int(params.get("duration", 8)),
+        aspect_ratio=params.get("aspect_ratio", "16:9"),
+        brief=brief,
+        attach_slot=params.get("attach_slot"),
+    )
+
+    slot_id = params.get("attach_slot")
+    if slot_id is not None:
+        slot = store.get_slot(int(slot_id))
+        if slot and slot["status"] == "planned":
+            _planner(settings, store).draft(store.get_slot(slot["id"]))
+
+    return {
+        "brief": result.brief.to_dict(),
+        "prompts": result.prompts,
+        "outputs": result.outputs,
+        "rights": asdict(attestation),
+        "dry_run": isinstance(generator, DryRunGenerator),
+    }
+
+
+def cmd_mimic(args: argparse.Namespace, settings: Settings) -> int:
+    params = dict(vars(args))
+    params["source_file"] = params.pop("file")
+    with _store(settings) as store:
+        result = _mimic(settings, store, params)
+        rights = result["rights"]
+        verified = "verified" if rights["verified"] else "attested"
+        print(f"rights: {rights['mode']} ({verified})")
+        print("brief:", json.dumps(result["brief"], ensure_ascii=False, indent=2))
+        for index, prompt in enumerate(result["prompts"], start=1):
+            print(f"\nprompt {index}:\n{prompt}")
+        print("\noutputs:")
+        for output in result["outputs"]:
+            print(f"  {output}")
+        if result["dry_run"]:
+            print(
+                "\ndry-run: prompts saved, no video generated. "
+                "Set YTAGENT_VIDEO_API_KEY to render with the provider."
+            )
+        if args.attach_slot:
+            print(_format_slot(store.get_slot(args.attach_slot), settings.timezone))
+    return 0
+
+
 def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
     llm = build_llm(settings)
     if llm is None:
@@ -236,6 +317,32 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
     with _store(settings) as store:
         planner = _planner(settings, store)
         factory = default_client_factory(settings, store)
+        mimic_tool = Tool(
+            name="mimic_video",
+            description=(
+                "Analyse one of the user's owned or licensed videos and generate new variation "
+                "videos from a scene brief (video -> prompt -> video). Never accepts third-party "
+                "content without a license reference."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "source_file": {"type": "string"},
+                    "video_id": {"type": "string", "description": "own video id to verify ownership"},
+                    "rights": {"type": "string", "enum": ["own", "licensed"]},
+                    "license_ref": {"type": "string"},
+                    "variations": {"type": "integer", "default": 1},
+                    "duration": {"type": "integer", "default": 8},
+                    "aspect_ratio": {"type": "string", "default": "16:9"},
+                    "attach_slot": {"type": "integer"},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "out": {"type": "string", "default": "data/mimic"},
+                },
+                "required": ["source_file"],
+                "additionalProperties": False,
+            },
+            handler=lambda payload: _mimic(settings, store, payload),
+        )
         tools = build_tools(
             store=store,
             planner=planner,
@@ -243,6 +350,7 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
             repurposer=Repurposer(llm, settings.language),
             client_factory=factory,
             settings=settings,
+            extra_tools=[mimic_tool],
         )
         agent = YouTubeAgent(llm, tools, max_steps=args.max_steps)
         print(agent.run(" ".join(args.message)))
@@ -340,6 +448,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--account", default="default")
     p.set_defaults(func=cmd_shorts)
 
+    p = sub.add_parser("mimic", help="generate new variations from your own or licensed video")
+    p.add_argument("--file", required=True, help="local source video")
+    p.add_argument("--video-id", dest="video_id", help="verify ownership against this video id")
+    p.add_argument("--rights", choices=["own", "licensed"])
+    p.add_argument("--license-ref", dest="license_ref", help="license or permission reference")
+    p.add_argument("--account", default="default")
+    p.add_argument("--out", default="data/mimic")
+    p.add_argument("--variations", type=int, default=1)
+    p.add_argument("--frames", type=int, default=6)
+    p.add_argument("--duration", type=int, default=8)
+    p.add_argument("--aspect-ratio", default="16:9", dest="aspect_ratio")
+    p.add_argument("--brief", help="JSON brief to skip frame analysis")
+    p.add_argument("--attach-slot", type=int, dest="attach_slot")
+    p.add_argument("--dry-run", action="store_true", dest="dry_run")
+    p.set_defaults(func=cmd_mimic)
+
     p = sub.add_parser("agent", help="ask the agent to do something")
     p.add_argument("message", nargs="+")
     p.add_argument("--max-steps", type=int, default=10, dest="max_steps")
@@ -357,6 +481,6 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.load()
     try:
         return args.func(args, settings)
-    except (YouTubeError, LLMError, ValueError) as exc:
+    except (YouTubeError, LLMError, VideoToolError, RightsError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

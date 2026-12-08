@@ -97,6 +97,7 @@ def build_tools(
     repurposer: Repurposer,
     client_factory: Callable[[str], Any],
     settings: Any,
+    extra_tools: list[Tool] | None = None,
 ) -> ToolRegistry:
     tz = settings.timezone
     registry = ToolRegistry()
@@ -387,6 +388,8 @@ def build_tools(
             shorts_plan,
         )
     )
+    for tool in extra_tools or []:
+        registry.add(tool)
     return registry
 
 
