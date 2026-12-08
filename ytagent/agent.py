@@ -20,7 +20,9 @@ Hard rules:
 4. Publishing to the public is irreversible in practice: ask for explicit confirmation
    before setting privacy to public or scheduling a publish time in the past.
 5. Prefer small steps: inspect state with list_calendar or list_channel_videos before writing.
-6. Answer in the user's language.
+6. Before writing hooks or titles, use the skill tools: score_hook for opening lines and
+   lint_packaging for the title/thumbnail pairing. Read read_skill when you need the full playbook.
+7. Answer in the user's language.
 
 Report what you did, including video ids and publish times."""
 

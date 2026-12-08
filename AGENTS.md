@@ -34,6 +34,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   `ytagent retry <id>`.
 - `ytagent/repurpose.py` — metadata rewrite, duplicate, Shorts plan (ffmpeg command strings
   only; it does not execute them).
+- `ytagent/skills.py` — loads `.agents/skills/yt-*/SKILL.md` playbooks, runs their stdlib
+  tools through `SkillLibrary`, and exposes them as agent tools. `templates/voice.md` is copied
+  to `data/voice.md` by `ytagent voice --init`.
 - `ytagent/mimic.py` — owned/licensed video → frame analysis (vision LLM) → scene brief →
   prompt → generated variations. `check_rights()` is the compliance gate; `DryRunGenerator`
   keeps the flow usable without a paid video API.
@@ -62,6 +65,10 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   attestation, with `--license-ref` mandatory for licensed footage.
 - Frame extraction shells out to ffmpeg from `imageio-ffmpeg` (or `ffmpeg` on PATH); tests that
   need it skip when no binary is available.
+- Skill tools are local stdlib scripts run with `subprocess` (list args, no shell) and `--json`.
+  They never touch the network; keep it that way when adding skills.
+- Planner prompts include a truncated playbook and the voice profile; title lint must never block
+  a draft (it is wrapped in a broad except on purpose).
 - The Replicate adapter is the only video provider wired up; add another by implementing
   `VideoGenerator` and extending `build_generator`.
 - `.env`, `tokens/`, and `client_secret*.json` are git-ignored; never commit them.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from dataclasses import asdict
 from datetime import datetime, time
@@ -9,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent import YouTubeAgent
-from .config import Settings
+from .config import PROJECT_ROOT, Settings
 from .db import Store
 from .llm import LLMError, build_llm
 from .mimic import (
@@ -25,6 +26,7 @@ from .mimic import (
 from .planner import ContentPlanner
 from .repurpose import Repurposer
 from .scheduler import Scheduler
+from .skills import SkillError, SkillLibrary, build_skill_tools
 from .tools import Tool, build_tools, default_client_factory, parse_day, parse_when
 from .youtube import YouTubeClient, YouTubeError
 
@@ -34,12 +36,17 @@ def _store(settings: Settings) -> Store:
 
 
 def _planner(settings: Settings, store: Store) -> ContentPlanner:
+    library = SkillLibrary([settings.skills_dir])
+    names = library.names()
     return ContentPlanner(
         store=store,
         llm=build_llm(settings),
         timezone=settings.timezone,
         language=settings.language,
         style=settings.style,
+        playbook=library.playbook(["yt-script", "yt-package", "yt-seo"], limit=2500) if names else "",
+        voice=library.voice(settings.voice_file),
+        title_linter=library.lint_packaging if "yt-package" in names else None,
     )
 
 
@@ -309,6 +316,50 @@ def cmd_mimic(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def cmd_skill(args: argparse.Namespace, settings: Settings) -> int:
+    library = SkillLibrary([settings.skills_dir])
+    if args.action == "list":
+        skills = library.list()
+        if not skills:
+            print(f"no skills installed in {settings.skills_dir}")
+            return 0
+        for skill in skills:
+            first_sentence = skill.description.split(". ")[0]
+            print(f"{skill.name:<14} {first_sentence[:105]}")
+        return 0
+    if not args.name:
+        print("usage: ytagent skill show NAME | ytagent skill run NAME SCRIPT [args...]", file=sys.stderr)
+        return 1
+    if args.action == "show":
+        print(library.get(args.name).body)
+        return 0
+    if not args.script:
+        print("usage: ytagent skill run NAME SCRIPT [args...]", file=sys.stderr)
+        return 1
+    extra = list(args.extra)
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    print(json.dumps(library.run_script(args.name, args.script, extra), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_voice(args: argparse.Namespace, settings: Settings) -> int:
+    if args.init:
+        if settings.voice_file.exists() and not args.force:
+            print(f"{settings.voice_file} already exists; use --force to overwrite")
+            return 1
+        template = PROJECT_ROOT / "templates" / "voice.md"
+        settings.voice_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(template, settings.voice_file)
+        print(f"created {settings.voice_file} - fill it in before drafting")
+        return 0
+    if settings.voice_file.is_file():
+        print(settings.voice_file.read_text(encoding="utf-8"))
+    else:
+        print(f"no voice file at {settings.voice_file}; run: ytagent voice --init")
+    return 0
+
+
 def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
     llm = build_llm(settings)
     if llm is None:
@@ -343,6 +394,8 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
             },
             handler=lambda payload: _mimic(settings, store, payload),
         )
+        library = SkillLibrary([settings.skills_dir])
+        skill_tools = build_skill_tools(library) if library.names() else []
         tools = build_tools(
             store=store,
             planner=planner,
@@ -350,7 +403,7 @@ def cmd_agent(args: argparse.Namespace, settings: Settings) -> int:
             repurposer=Repurposer(llm, settings.language),
             client_factory=factory,
             settings=settings,
-            extra_tools=[mimic_tool],
+            extra_tools=[mimic_tool, *skill_tools],
         )
         agent = YouTubeAgent(llm, tools, max_steps=args.max_steps)
         print(agent.run(" ".join(args.message)))
@@ -464,6 +517,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", dest="dry_run")
     p.set_defaults(func=cmd_mimic)
 
+    p = sub.add_parser("skill", help="list, show or run bundled YouTube skills")
+    p.add_argument("action", choices=["list", "show", "run"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("script", nargs="?")
+    p.add_argument("extra", nargs=argparse.REMAINDER)
+    p.set_defaults(func=cmd_skill)
+
+    p = sub.add_parser("voice", help="create or show the voice profile used by drafting")
+    p.add_argument("--init", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_voice)
+
     p = sub.add_parser("agent", help="ask the agent to do something")
     p.add_argument("message", nargs="+")
     p.add_argument("--max-steps", type=int, default=10, dest="max_steps")
@@ -481,6 +546,6 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.load()
     try:
         return args.func(args, settings)
-    except (YouTubeError, LLMError, VideoToolError, RightsError, ValueError) as exc:
+    except (YouTubeError, LLMError, VideoToolError, RightsError, SkillError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

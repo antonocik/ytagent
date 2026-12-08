@@ -23,6 +23,7 @@ Topik: {topic}
 Tanggal tayang: {when}
 Bahasa: {language}
 Gaya channel: {style}
+{context}
 
 Balas dengan JSON:
 {{
@@ -37,6 +38,7 @@ class Draft:
     title: str
     description: str
     tags: list[str]
+    lint: dict[str, Any] | None = None
 
 
 def _slug_tags(topic: str, limit: int = 8) -> list[str]:
@@ -84,12 +86,18 @@ class ContentPlanner:
         timezone: Any = None,
         language: str = "id",
         style: str = "edukatif dan ramah",
+        playbook: str = "",
+        voice: str = "",
+        title_linter: Any = None,
     ) -> None:
         self.store = store
         self.llm = llm
         self.timezone = timezone
         self.language = language
         self.style = style
+        self.playbook = playbook
+        self.voice = voice
+        self.title_linter = title_linter
 
     def create_calendar(
         self,
@@ -130,6 +138,11 @@ class ContentPlanner:
             )
         when = datetime.fromisoformat(slot["scheduled_for"])
         draft = self._generate(slot["topic"], when)
+        if self.title_linter is not None:
+            try:
+                draft.lint = self.title_linter(draft.title)
+            except Exception:  # noqa: BLE001 - linting must never block a draft
+                draft.lint = None
         self.store.update_slot(
             slot["id"],
             title=draft.title,
@@ -141,6 +154,14 @@ class ContentPlanner:
         self.store.log("draft", target=str(slot["id"]), result={"title": draft.title})
         return draft
 
+    def _context(self) -> str:
+        parts = []
+        if self.voice:
+            parts.append("VOICE PROFILE (ikuti gaya ini):\n" + self.voice[:1500])
+        if self.playbook:
+            parts.append("CHANNEL PLAYBOOK (prinsip dari skill pack):\n" + self.playbook[:2500])
+        return "\n\n".join(parts)
+
     def _generate(self, topic: str, when: datetime) -> Draft:
         if self.llm is None:
             return fallback_draft(topic, when)
@@ -149,6 +170,7 @@ class ContentPlanner:
             when=when.strftime("%Y-%m-%d %H:%M %Z"),
             language=self.language,
             style=self.style,
+            context=self._context(),
         )
         try:
             data = self.llm.complete_json(SYSTEM_PROMPT, prompt)

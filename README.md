@@ -18,6 +18,7 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
 | Jadwalkan ulang video | `schedule` |
 | Duplikasi video ke channel lain yang kamu miliki | `duplicate` |
 | Video → prompt → video dari konten sendiri/berlisensi | `mimic` |
+| Playbook, linter judul, hook scorer, chapters, retention | `skill` / `voice` |
 | Rencana potongan Shorts + perintah ffmpeg | `shorts` |
 | Agent bahasa alami yang memakai semua tool di atas | `agent` |
 
@@ -48,6 +49,8 @@ Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
   dilampirkan, lalu verifikasi video sudah `public`.
 - `ytagent/youtube.py` — wrapper API dengan pemeriksaan kepemilikan video dan penghitung kuota.
 - `ytagent/repurpose.py` — tulis ulang metadata, duplikasi antar channel, rencana Shorts.
+- `ytagent/skills.py` — memuat `SKILL.md` sebagai playbook dan menjalankan tool stdlib dari
+  skill pack (hook scorer, title linter, chapters, retention, edit list, viral outliers).
 - `ytagent/mimic.py` — analisis frame (vision LLM) → scene brief → prompt → video baru,
   dengan pemeriksaan hak pakai dan adapter provider video (Replicate).
 - `ytagent/tools.py` + `ytagent/agent.py` — tool registry dan loop tool-calling LLM.
@@ -179,7 +182,29 @@ python -m ytagent mimic --file ./master/ep01.mp4 --rights own --dry-run
 - Butuh `ffmpeg`. Jika belum ada: `pip install imageio-ffmpeg`.
 - Agent juga punya tool `mimic_video` dengan guardrail yang sama.
 
-### 8. Agent bahasa alami
+### 8. Skill pack YouTube (11 skill, sudah terpasang)
+
+Workspace ini membawa [youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill)
+(MIT) di `.agents/skills/`. Draft metadata otomatis memakai playbook `yt-script`, `yt-package`,
+dan `yt-seo`, lalu **judul hasil draft di-lint** dengan aturan `yt-package` (60/40 karakter,
+angka, duplikasi thumbnail).
+
+```bash
+python -m ytagent skill list
+python -m ytagent skill show yt-script
+python -m ytagent skill run yt-package title.py --title "47 Coffee Grinders Tested" --thumb "GRINDER TEST"
+python -m ytagent skill run yt-script hookscore.py --hook "97% of creators quit before video 30"
+python -m ytagent skill run yt-retention retention.py retention.csv --duration 600
+
+# profil suara channel, dibaca setiap kali drafting
+python -m ytagent voice --init
+python -m ytagent voice
+```
+
+Agent mendapat tool tambahan: `score_hook`, `lint_packaging`, `make_chapters`, `make_edit_list`,
+`read_retention`, `find_viral_outliers`, dan `read_skill` untuk membaca playbook penuh.
+
+### 9. Agent bahasa alami
 
 ```bash
 python -m ytagent agent "buat kalender 3 video per minggu selama sebulan tentang kopi"
