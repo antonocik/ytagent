@@ -1,0 +1,221 @@
+# YTAgent
+
+Agen AI untuk **memproduksi konten YouTube secara terjadwal** dan **mengubah / menduplikasi konten channel milik sendiri**.
+
+Agen ini bekerja di atas YouTube Data API v3 dengan OAuth channel yang kamu miliki. Semua aksi
+(draft metadata, upload, jadwal tayang, update metadata, duplikasi ke channel kedua, potongan
+Shorts) bisa dijalankan lewat CLI atau lewat perintah bahasa alami ke agent.
+
+## Fitur
+
+| Fitur | Perintah |
+| --- | --- |
+| Kalender konten berulang (mis. 3 video/minggu) | `plan` |
+| Draft judul, deskripsi, tag otomatis (LLM, ada fallback offline) | `draft`, `tick` |
+| Upload + jadwal tayang otomatis (`publishAt`) | `attach`, `tick` |
+| Pantau video yang sudah tayang | `tick --watch` |
+| Ubah judul/deskripsi/tag/privacy video sendiri | `update` |
+| Jadwalkan ulang video | `schedule` |
+| Duplikasi video ke channel lain yang kamu miliki | `duplicate` |
+| Rencana potongan Shorts + perintah ffmpeg | `shorts` |
+| Agent bahasa alami yang memakai semua tool di atas | `agent` |
+
+## Arsitektur
+
+```
+            ┌────────────┐        ┌──────────────┐
+  CLI/Agent │  planner   │───────▶│  SQLite      │
+            │  (LLM)     │        │  slots/audit │
+            └────┬───────┘        └──────┬───────┘
+                 │                       │
+                 ▼                       ▼
+            ┌──────────────────────────────────┐
+            │  scheduler.tick()                │
+            │  planned → drafted → scheduled   │
+            │          → published / failed    │
+            └──────────────┬───────────────────┘
+                           ▼
+            ┌──────────────────────────────────┐
+            │  YouTubeClient (Data API v3)     │
+            │  ownership check + quota guard   │
+            └──────────────────────────────────┘
+```
+
+- `ytagent/planner.py` — membuat slot kalender dan draft metadata (LLM OpenAI-compatible,
+  fallback template kalau LLM tidak tersedia).
+- `ytagent/scheduler.py` — mesin status: draft slot yang jatuh tempo, upload file yang
+  dilampirkan, lalu verifikasi video sudah `public`.
+- `ytagent/youtube.py` — wrapper API dengan pemeriksaan kepemilikan video dan penghitung kuota.
+- `ytagent/repurpose.py` — tulis ulang metadata, duplikasi antar channel, rencana Shorts.
+- `ytagent/tools.py` + `ytagent/agent.py` — tool registry dan loop tool-calling LLM.
+- `ytagent/db.py` — state store (slot, audit log, kuota harian).
+
+## Persiapan Google Cloud
+
+1. Buka [Google Cloud Console](https://console.cloud.google.com/) dan buat project baru.
+2. **APIs & Services → Library** → aktifkan **YouTube Data API v3**.
+3. **OAuth consent screen** → pilih *External* → isi nama aplikasi → tambahkan email channel
+   kamu sebagai **Test user**.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app** → download JSON.
+5. Simpan file tersebut sebagai `client_secret.json` di root proyek (sudah di-`.gitignore`).
+
+> Selama app masih berstatus *Testing*, refresh token berlaku 7 hari. Untuk pemakaian rutin,
+> publish app atau ulangi `auth` saat token kedaluwarsa.
+
+## Instalasi
+
+```bash
+python -m pip install -e .
+cp .env.example .env
+# edit .env: isi YTAGENT_LLM_API_KEY (opsional, untuk draft & agent)
+```
+
+Verifikasi:
+
+```bash
+python -m ytagent --help
+python -m pytest -q
+```
+
+## Otentikasi channel
+
+```bash
+python -m ytagent auth --account main      # channel utama
+python -m ytagent auth --account shorts    # channel kedua (untuk duplikasi)
+python -m ytagent accounts
+```
+
+Token disimpan di `tokens/<account>.json` dengan permission `600`.
+
+## Alur kerja harian
+
+### 1. Buat kalender konten
+
+```bash
+python -m ytagent plan \
+  --topics "cara menyeduh kopi,review grinder,resep latte" \
+  --start 2026-12-10 --days 30 --per-week 3 --time 09:00 --account main
+```
+
+### 2. Siapkan metadata
+
+```bash
+python -m ytagent list                     # lihat slot
+python -m ytagent draft 1                  # judul/deskripsi/tag untuk slot 1
+python -m ytagent draft 1 --force          # tulis ulang
+```
+
+### 3. Lampirkan file master dan biarkan scheduler upload
+
+```bash
+python -m ytagent attach 1 --file ./master/kopi-ep01.mp4
+python -m ytagent tick                     # upload private + set publishAt
+python -m ytagent tick --watch --interval 600
+```
+
+`tick` memproses slot yang jatuh tempo:
+
+1. `planned` → dibuatkan draft metadata (`drafted`).
+2. `drafted` + ada file → di-upload sebagai `private` lalu dijadwalkan (`scheduled`).
+3. `scheduled` + sudah lewat jam tayang → dicek, menjadi `published` bila sudah `public`.
+4. Error disimpan di kolom `error` dengan status `failed`; perbaiki lalu `retry <slot_id>`.
+
+### 4. Ubah konten yang sudah ada
+
+```bash
+python -m ytagent videos --account main
+python -m ytagent update VIDEO_ID --title "Judul baru" --tags "kopi,latte"
+python -m ytagent update VIDEO_ID --description-file ./desc.txt --privacy unlisted
+python -m ytagent schedule VIDEO_ID --at 2026-12-20T10:00:00+07:00
+```
+
+### 5. Duplikasi ke channel lain
+
+```bash
+python -m ytagent duplicate VIDEO_ID \
+  --file ./master/kopi-ep01.mp4 \
+  --to shorts \
+  --at 2026-12-21T19:00:00+07:00 \
+  --rewrite
+```
+
+`--rewrite` meminta LLM menulis ulang judul/deskripsi/tag agar tidak identik.
+
+### 6. Rencana Shorts
+
+```bash
+python -m ytagent shorts VIDEO_ID --file ./master/kopi-ep01.mp4 --clip-seconds 45
+```
+
+Perintah `ffmpeg` yang dihasilkan bisa langsung dijalankan (butuh `ffmpeg` terpasang).
+
+### 7. Agent bahasa alami
+
+```bash
+python -m ytagent agent "buat kalender 3 video per minggu selama sebulan tentang kopi"
+python -m ytagent agent "video mana yang masih private? jadwalkan ke minggu depan"
+python -m ytagent agent "duplikasi video vid001 ke channel shorts dengan metadata baru"
+```
+
+Agent memakai tool yang sama dengan CLI, jadi setiap aksi tetap tercatat di `actions`.
+
+## Menjalankan otomatis
+
+Cron tiap 10 menit:
+
+```cron
+*/10 * * * * cd /path/ke/proyek && /usr/bin/python -m ytagent tick >> data/tick.log 2>&1
+```
+
+Atau jalankan daemon di dalam proses:
+
+```bash
+python -m ytagent tick --watch --interval 600
+```
+
+## Status slot
+
+| Status | Arti |
+| --- | --- |
+| `planned` | Slot kalender, metadata belum dibuat |
+| `drafted` | Judul/deskripsi/tag siap |
+| `uploading` | Sedang di-upload |
+| `scheduled` | Video private dengan `publishAt` |
+| `published` | Video sudah `public` |
+| `failed` | Gagal; lihat kolom `error`, perbaiki lalu `retry` |
+
+## Kepatuhan dan batasan
+
+- **Hanya konten milik sendiri.** Setiap operasi tulis memeriksa `channelId` video terhadap
+  channel yang terautentikasi. Video channel lain ditolak (`OwnershipError`).
+- **API YouTube tidak bisa mengunduh video.** Karena itu `duplicate` mewajibkan file master
+  lokal. Proyek ini tidak memakai scraper/yt-dlp dan tidak dimaksudkan untuk menyalin konten
+  pihak lain.
+- **Duplikasi = re-upload ke channel yang kamu miliki**, bukan mengambil video orang lain.
+- **Publikasi bersifat final secara praktis.** Default semua upload `private`; jadwal tayang
+  harus di masa depan.
+- **Kuota:** 10.000 unit/hari. Upload = 1.600 unit (≈6 upload/hari), update = 50, list = 1.
+  Kuota dihitung lokal dan permintaan ditolak sebelum melewati batas, tetapi tetap bisa
+  berbeda dari kuota sebenarnya bila ada tool lain di project yang sama.
+
+## Troubleshooting
+
+| Gejala | Solusi |
+| --- | --- |
+| `no token for account 'main'` | jalankan `python -m ytagent auth --account main` |
+| `invalid_grant` / token mati | ulangi `auth` (app Testing hanya 7 hari) |
+| `quota exhausted for today` | tunggu reset harian atau ajukan kuota tambahan |
+| `belongs to channel UC...` | pakai `--account` yang benar |
+| `source file not found` | export master dari YouTube Studio, isi `--file` |
+| `set YTAGENT_LLM_API_KEY` | isi API key di `.env`, atau pakai CLI tanpa `agent` (fallback template tetap jalan) |
+
+## Pengembangan
+
+```bash
+python -m pytest -q
+python -m ruff check ytagent tests --select F,E,W,I --line-length 110
+python -m ruff format ytagent tests --line-length 110
+```
+
+Tes berjalan sepenuhnya offline memakai `tests/fakes.py` (fake YouTube service dan fake LLM),
+jadi tidak perlu kredensial untuk menguji alur scheduler.
