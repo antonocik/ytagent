@@ -386,26 +386,70 @@
               <div class="panel-head"><h2>YouTube</h2><span class="pill" id="set-yt-pill">—</span></div>
               <div id="yt-status" class="stack"></div>
 
-              <label style="margin-top: 12px">Public URL Studio (opsional)
-                <input id="public-url" placeholder="https://studio.example.com" />
-              </label>
-              <div class="form-actions" style="justify-content: flex-start; margin-top: 8px">
-                <button class="ghost mini" id="btn-save-url">Simpan URL</button>
-              </div>
-              <p class="hint mono" id="redirect-hint">redirect: —</p>
+              <div class="quick-steps">
+                <div class="quick-step">
+                  <span class="step-no">1</span>
+                  <div class="step-body">
+                    <strong>Siapkan OAuth client</strong>
+                    <div class="link-list">
+                      <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Aktifkan YouTube Data API v3</a>
+                      <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">Isi OAuth consent screen</a>
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Create credentials → OAuth client ID</a>
+                    </div>
+                    <p class="hint">Paling mudah pilih tipe <strong>Desktop app</strong>. Tipe Web application juga bisa, asal URI callback di bawah ini didaftarkan.</p>
+                  </div>
+                </div>
 
-              <details class="details">
-                <summary>Tempel client_secret.json dari Google Cloud</summary>
-                <textarea id="client-secret" rows="7" placeholder='{"installed":{"client_id":"...","client_secret":"...","redirect_uris":["http://localhost"]}}'></textarea>
-                <div class="form-actions">
-                  <button class="ghost" id="btn-save-secret">Simpan client secret</button>
+                <div class="quick-step">
+                  <span class="step-no">2</span>
+                  <div class="step-body">
+                    <strong>Masukkan client_secret.json</strong>
+                    <div class="dropzone" id="secret-drop">
+                      <input type="file" id="secret-file" accept="application/json,.json" hidden />
+                      <span>Tarik file ke sini, atau <button type="button" class="link-btn" id="secret-pick">pilih file</button></span>
+                    </div>
+                    <p class="hint mono" id="secret-name">Belum ada client_secret.json.</p>
+                    <details class="details">
+                      <summary>Atau tempel isi JSON</summary>
+                      <textarea id="client-secret" rows="6" placeholder='{"installed":{"client_id":"...","client_secret":"..."}}'></textarea>
+                      <div class="form-actions">
+                        <button class="ghost mini" id="btn-save-secret">Simpan JSON</button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+
+                <div class="quick-step">
+                  <span class="step-no">3</span>
+                  <div class="step-body">
+                    <strong>Hubungkan channel</strong>
+                    <p class="hint mono" id="redirect-hint">redirect: —</p>
+                    <div class="form-actions" style="justify-content: flex-start">
+                      <button class="primary" id="btn-connect-yt">Hubungkan dengan Google</button>
+                      <button class="ghost" id="btn-check-yt">Cek status</button>
+                    </div>
+                    <details class="details">
+                      <summary>Halaman redirect gagal dibuka? Tempel URL-nya di sini</summary>
+                      <input id="redirect-url" placeholder="http://localhost:8000/api/auth/callback?code=…&amp;state=…" />
+                      <div class="form-actions">
+                        <button class="ghost mini" id="btn-exchange">Selesaikan</button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
+              <details class="details" style="margin-top: 12px">
+                <summary>Lanjutan: Public URL Studio</summary>
+                <input id="public-url" placeholder="https://studio.example.com" />
+                <p class="hint">Isi hanya kalau Studio dibuka lewat domain lain. Jangan tempel URL channel YouTube.</p>
+                <div class="form-actions" style="justify-content: flex-start; margin-top: 8px">
+                  <button class="ghost mini" id="btn-save-url">Simpan URL</button>
+                  <button class="ghost mini" id="btn-clear-url">Hapus</button>
                 </div>
               </details>
 
-              <div class="form-actions" style="justify-content: flex-start">
-                <button class="primary" id="btn-connect-yt">Hubungkan dengan Google</button>
-                <button class="ghost" id="btn-check-yt">Cek status</button>
-              </div>
+              <div id="yt-channel" class="stack"></div>
               <div id="yt-result" class="stack"></div>
               <p class="hint">
                 Callback memakai alamat Studio ini + <span class="mono">/api/auth/callback</span>.

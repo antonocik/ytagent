@@ -1553,3 +1553,87 @@ summary {
   font-size: 10.5px;
   color: var(--faint);
 }
+
+/* ---------- youtube connect ---------- */
+.link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.link-list a {
+  font-size: 11.5px;
+  color: #ff9b9b;
+  text-decoration: none;
+}
+
+.link-list a:hover {
+  text-decoration: underline;
+}
+
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--red);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.dropzone {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.015);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dropzone.drag {
+  border-color: var(--red);
+  background: rgba(255, 77, 77, 0.08);
+  color: var(--text);
+}
+
+.channel-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.015);
+  margin-top: 14px;
+}
+
+.channel-card img,
+.channel-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.channel-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.channel-body strong {
+  font-size: 13px;
+}
+
+.channel-stats {
+  display: flex;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}

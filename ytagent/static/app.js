@@ -882,6 +882,13 @@ async function loadSettings() {
     ),
   ].join("");
 
+  const secretName = $("#secret-name");
+  if (secretName) {
+    secretName.textContent = data.youtube.client_secret
+      ? `${data.youtube.client_secret_path} · tipe ${data.youtube.client_type || "tidak dikenal"}`
+      : "Belum ada client_secret.json.";
+  }
+
   const publicUrl = $("#public-url");
   if (publicUrl) publicUrl.value = data.youtube.public_url || "";
   const redirectHint = $("#redirect-hint");
@@ -893,6 +900,7 @@ async function loadSettings() {
       ? "client secret sudah tersimpan — tempel yang baru untuk mengganti"
       : '{"installed":{"client_id":"...","client_secret":"..."}}';
   }
+  if (data.youtube.accounts.length) loadChannel().catch(() => {});
   return data;
 }
 
@@ -1006,6 +1014,111 @@ async function quickSave() {
   }
 }
 
+async function loadChannel() {
+  const account = state.config?.accounts?.[0];
+  const box = $("#yt-channel");
+  if (!box) return;
+  if (!account) {
+    box.innerHTML = "";
+    return;
+  }
+  try {
+    const info = await api(`/api/channel?account=${encodeURIComponent(account)}`);
+    box.innerHTML = `
+      <div class="channel-card">
+        ${
+          info.thumbnail
+            ? `<img src="${esc(info.thumbnail)}" alt="" />`
+            : '<div class="channel-avatar"></div>'
+        }
+        <div class="channel-body">
+          <strong>${esc(info.title || "(tanpa judul)")}</strong>
+          <span class="hint mono">${esc(info.id || "")}</span>
+        </div>
+        <div class="channel-stats">
+          <span>${esc(info.subscribers ?? "—")} subs</span>
+          <span>${esc(info.videos ?? "—")} video</span>
+        </div>
+      </div>`;
+  } catch (error) {
+    box.innerHTML = `<div class="result"><p class="hint">Gagal membaca channel: ${esc(error.message)}</p></div>`;
+  }
+}
+
+function initSecretDrop() {
+  const zone = $("#secret-drop");
+  const input = $("#secret-file");
+  if (!zone || !input) return;
+  $("#secret-pick").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => {
+    if (input.files[0]) readSecretFile(input.files[0]);
+  });
+  ["dragenter", "dragover"].forEach((name) =>
+    zone.addEventListener(name, (event) => {
+      event.preventDefault();
+      zone.classList.add("drag");
+    }),
+  );
+  ["dragleave", "drop"].forEach((name) =>
+    zone.addEventListener(name, (event) => {
+      event.preventDefault();
+      zone.classList.remove("drag");
+    }),
+  );
+  zone.addEventListener("drop", (event) => {
+    const file = event.dataTransfer?.files?.[0];
+    if (file) readSecretFile(file);
+  });
+}
+
+async function readSecretFile(file) {
+  try {
+    await saveSecretText(await file.text());
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function saveSecretText(text) {
+  const content = (text || "").trim();
+  if (!content) {
+    toast("File atau JSON kosong.", "error");
+    return null;
+  }
+  const result = await api("/api/settings/client-secret", {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+  $("#client-secret").value = "";
+  toast(`Client secret tersimpan (${result.client_type || "tipe tidak dikenal"}).`);
+  await loadSettings();
+  return result;
+}
+
+async function exchangeRedirect() {
+  const url = $("#redirect-url").value.trim();
+  if (!url) {
+    toast("Tempel URL hasil redirect dulu.", "error");
+    return;
+  }
+  const button = $("#btn-exchange");
+  setBusy(button, true);
+  try {
+    const result = await api("/api/auth/exchange", {
+      method: "POST",
+      body: JSON.stringify({ redirect_url: url }),
+    });
+    $("#redirect-url").value = "";
+    toast(`Channel terhubung: ${result.account}`);
+    await Promise.all([loadConfig(), loadSettings()]);
+    await loadChannel();
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
 async function saveLLM(event) {
   event.preventDefault();
   const form = event.target;
@@ -1084,20 +1197,9 @@ async function savePublicUrl() {
 
 async function saveClientSecret() {
   const button = $("#btn-save-secret");
-  const content = $("#client-secret").value.trim();
-  if (!content) {
-    toast("Tempel isi client_secret.json dulu.", "error");
-    return;
-  }
   setBusy(button, true);
   try {
-    const result = await api("/api/settings/client-secret", {
-      method: "POST",
-      body: JSON.stringify({ content }),
-    });
-    $("#client-secret").value = "";
-    toast(`Client secret tersimpan di ${result.path}`);
-    await loadSettings();
+    await saveSecretText($("#client-secret").value);
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -1116,7 +1218,10 @@ async function connectYouTube() {
     $("#yt-result").innerHTML = `
       <div class="result">
         <div class="result-title">Tab Google dibuka</div>
-        <p class="hint">Setujui akses, lalu kembali ke Studio dan klik Cek status.</p>
+        <p class="hint">
+          Setujui akses. Kalau halaman redirect gagal dibuka (mis. Studio di server remote),
+          copy URL di address bar lalu tempel di <strong>Tempel URL redirect</strong>.
+        </p>
         <p class="mono" style="margin:6px 0 0">redirect: ${esc(result.redirect_uri)}</p>
       </div>`;
   } catch (error) {
@@ -1134,7 +1239,10 @@ async function checkYouTube() {
   try {
     const data = await loadSettings();
     await loadConfig();
-    if (data.youtube.accounts.length) toast(`Terhubung: ${data.youtube.accounts.join(", ")}`);
+    if (data.youtube.accounts.length) {
+      await loadChannel();
+      toast(`Terhubung: ${data.youtube.accounts.join(", ")}`);
+    }
     else toast("Belum ada akun. Selesaikan OAuth lalu cek lagi.", "info");
   } catch (error) {
     toast(error.message, "error");
@@ -1169,6 +1277,12 @@ function bindEvents() {
   });
   $("#btn-save-secret").addEventListener("click", saveClientSecret);
   $("#btn-save-url").addEventListener("click", savePublicUrl);
+  $("#btn-clear-url").addEventListener("click", async () => {
+    $("#public-url").value = "";
+    await savePublicUrl();
+  });
+  $("#btn-exchange").addEventListener("click", exchangeRedirect);
+  initSecretDrop();
   $("#btn-connect-yt").addEventListener("click", connectYouTube);
   $("#btn-check-yt").addEventListener("click", checkYouTube);
   $("#agent-form").addEventListener("submit", sendAgent);

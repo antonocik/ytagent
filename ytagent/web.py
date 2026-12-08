@@ -6,6 +6,7 @@ from dataclasses import asdict, is_dataclass, replace
 from datetime import datetime, time, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -92,6 +93,10 @@ class ClientSecretIn(BaseModel):
     content: str
 
 
+class RedirectIn(BaseModel):
+    redirect_url: str
+
+
 class MimicIn(BaseModel):
     source_file: str
     rights: str | None = None
@@ -152,6 +157,55 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     os.chmod(path, 0o600)
 
 
+def _client_type(path: Path) -> str:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return ""
+    if "installed" in data:
+        return "installed"
+    if "web" in data:
+        return "web"
+    return ""
+
+
+def _normalize_public_url(value: str) -> str:
+    raw = value.strip().rstrip("/")
+    if not raw:
+        return ""
+    candidate = raw if "://" in raw else f"https://{raw}"
+    parsed = urlparse(candidate)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL tidak valid. Contoh: https://studio.example.com")
+    host = parsed.hostname.lower()
+    if host.endswith(".youtube.com") or host == "youtube.com" or host.endswith(".google.com"):
+        raise ValueError(
+            "Itu URL channel YouTube, bukan URL Studio. Kosongkan kolom ini kalau Studio "
+            "dibuka dari alamat sekarang."
+        )
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _safe_public_url(settings: Settings) -> str:
+    try:
+        return _normalize_public_url(settings.public_url)
+    except ValueError:
+        return ""
+
+
+def _redirect_uri(request: Request, settings: Settings) -> str:
+    public = _safe_public_url(settings)
+    if public:
+        return f"{public}/api/auth/callback"
+    base = _public_base(request, settings)
+    host = urlparse(base).hostname or ""
+    if _client_type(settings.client_secrets) == "installed" and host not in ("localhost", "127.0.0.1", "::1"):
+        # Desktop clients accept any loopback port; a remote Studio can still finish by
+        # pasting the redirected URL back into /api/auth/exchange.
+        return "http://localhost:8000/api/auth/callback"
+    return f"{base}/api/auth/callback"
+
+
 def _verification_path(settings: Settings) -> Path:
     return settings.db_path.parent / "llm_verified.json"
 
@@ -204,8 +258,9 @@ def _friendly_llm_error(exc: Exception, probe: Settings) -> str:
 
 
 def _public_base(request: Request, current: Settings) -> str:
-    if current.public_url:
-        return current.public_url
+    public = _safe_public_url(current)
+    if public:
+        return public
     proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
     if not host:
@@ -492,7 +547,6 @@ def create_app(
     @app.get("/api/settings")
     def get_settings(request: Request) -> dict[str, Any]:
         current = app.state.settings
-        base = _public_base(request, current)
         accounts = (
             sorted(path.stem for path in current.token_dir.glob("*.json"))
             if current.token_dir.is_dir()
@@ -514,7 +568,8 @@ def create_app(
                 "accounts": accounts,
                 "token_dir": str(current.token_dir),
                 "public_url": current.public_url,
-                "redirect_uri": f"{base}/api/auth/callback",
+                "client_type": _client_type(current.client_secrets),
+                "redirect_uri": _redirect_uri(request, current),
             },
             "video": {
                 "provider": current.video_provider,
@@ -589,9 +644,10 @@ def create_app(
 
     @app.post("/api/settings/youtube")
     def save_youtube(body: YouTubeIn) -> dict[str, Any]:
-        public_url = body.public_url.strip().rstrip("/")
-        if public_url and not public_url.startswith(("http://", "https://")):
-            raise HTTPException(status_code=400, detail="public URL harus diawali http:// atau https://")
+        try:
+            public_url = _normalize_public_url(body.public_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         values = {"YTAGENT_PUBLIC_URL": public_url}
         try:
             _write_env(env_path, values)
@@ -617,7 +673,7 @@ def create_app(
             os.chmod(path, 0o600)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"cannot write {path}: {exc}") from exc
-        return {"ok": True, "path": str(path)}
+        return {"ok": True, "path": str(path), "client_type": _client_type(path)}
 
     @app.get("/api/auth/google-url")
     def google_url(request: Request, account: str = "default") -> dict[str, str]:
@@ -626,8 +682,7 @@ def create_app(
         current = app.state.settings
         if not current.client_secrets.is_file():
             raise HTTPException(status_code=400, detail="client_secret.json belum ada")
-        base = _public_base(request, app.state.settings)
-        redirect_uri = f"{base}/api/auth/callback"
+        redirect_uri = _redirect_uri(request, current)
         flow = Flow.from_client_secrets_file(str(current.client_secrets), SCOPES, redirect_uri=redirect_uri)
         url, state = flow.authorization_url(
             access_type="offline", include_granted_scopes="true", prompt="consent"
@@ -663,6 +718,50 @@ def create_app(
         target = app.state.settings.db_path.parent / "ytagent-studio.zip"
         path = build_archive(target)
         return FileResponse(path, filename="ytagent-studio.zip", media_type="application/zip")
+
+    @app.post("/api/auth/exchange")
+    def auth_exchange(body: RedirectIn) -> dict[str, Any]:
+        parsed = urlparse(body.redirect_url.strip())
+        params = parse_qs(parsed.query)
+        code = (params.get("code") or [""])[0]
+        state = (params.get("state") or [""])[0]
+        if not code or not state:
+            raise HTTPException(status_code=400, detail="URL tidak berisi parameter code dan state")
+        entry = app.state.oauth_flows.pop(state, None)
+        if entry is None:
+            raise HTTPException(status_code=400, detail="Sesi OAuth kedaluwarsa. Klik Hubungkan lagi.")
+        flow, account = entry
+        try:
+            flow.fetch_token(code=code)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Gagal menukar kode: {exc}") from exc
+        current = app.state.settings
+        current.token_dir.mkdir(parents=True, exist_ok=True)
+        token_path = current.token_path(account)
+        token_path.write_text(flow.credentials.to_json())
+        os.chmod(token_path, 0o600)
+        return {"ok": True, "account": account}
+
+    @app.get("/api/channel")
+    def channel(account: str = "default", store: Store = Depends(get_store)) -> dict[str, Any]:
+        try:
+            info = factory_for(store)(account).my_channel()
+        except YouTubeError as exc:
+            fail(exc)
+            raise
+        snippet = info.get("snippet") or {}
+        stats = info.get("statistics") or {}
+        thumbnails = snippet.get("thumbnails") or {}
+        thumb = (thumbnails.get("medium") or thumbnails.get("default") or {}).get("url")
+        return {
+            "account": account,
+            "id": info.get("id"),
+            "title": snippet.get("title"),
+            "description": snippet.get("description"),
+            "thumbnail": thumb,
+            "subscribers": stats.get("subscriberCount"),
+            "videos": stats.get("videoCount"),
+        }
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

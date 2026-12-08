@@ -56,6 +56,11 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   Live settings live in `app.state.settings`; `POST /api/settings/llm` rewrites `.env` and
   swaps that object, so never capture the `settings` argument in request closures.
   OAuth flows are kept in `app.state.oauth_flows` (in-memory, single process).
+  Desktop (`installed`) clients on a remote host use the loopback redirect
+  `http://localhost:8000/api/auth/callback`; users finish with
+  `POST /api/auth/exchange` (paste the redirected URL) when the browser cannot reach
+  loopback. `_normalize_public_url()` strips paths and rejects youtube.com/google.com
+  hosts so a pasted channel URL cannot break the redirect.
   Successful LLM tests write `data/llm_verified.json`; saving settings or a failed test
   deletes it, and `/api/config` exposes `llm_verified` so the UI never claims a key works
   without evidence.

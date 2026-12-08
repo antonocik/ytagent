@@ -262,15 +262,20 @@ Buka **Pengaturan**:
    tes, hijau = terverifikasi. Kalau tes gagal, pesannya diterjemahkan (401 key salah,
    404 model tidak ada, 429 kuota habis, koneksi gagal) dan ada tombol **Pakai Groq (gratis)**.
    Opsi base URL, model, bahasa, dan timezone tetap ada di **Pengaturan lanjutan**.
-2. **YouTube** — tempel isi `client_secret.json` dari Google Cloud, simpan, lalu klik
-   **Hubungkan dengan Google**. Callback memakai `<alamat-studio>/api/auth/callback`; daftarkan
-   URI itu di OAuth client, atau pakai client tipe **Desktop** dan jalankan Studio di
-   `http://localhost:8000`. Setelah consent, akun muncul di tab Video.
+2. **YouTube** — tiga langkah di panel YouTube:
+   1. **Siapkan OAuth client**: tombol langsung ke halaman YouTube Data API, consent
+      screen, dan credentials di Google Cloud. Pilih tipe **Desktop app** (paling mudah)
+      atau **Web application** dengan URI callback yang ditampilkan di langkah 3.
+   2. **Masukkan `client_secret.json`**: tarik file ke kotak drop, atau klik **pilih file**.
+      File dibaca di browser lalu dikirim sebagai JSON; tidak perlu upload manual.
+   3. **Hubungkan dengan Google**: klik tombol, setujui consent. Untuk client Desktop di
+      Studio remote, redirect memakai `http://localhost:8000/api/auth/callback`; kalau
+      browser tidak bisa membuka alamat itu, copy URL di address bar dan tempel ke
+      **Halaman redirect gagal dibuka? Tempel URL-nya di sini**, lalu **Selesaikan**.
+      Setelah berhasil, nama channel, ID, dan jumlah video tampil di panel.
 
-   URI callback ditampilkan tepat di bawah kolom **Public URL**. Kalau Studio di belakang proxy
-   atau domain lain, isi Public URL (mis. `https://studio.example.com`) supaya URI-nya cocok
-   dengan yang didaftarkan di Google Cloud; tanpa itu, header `X-Forwarded-Proto/Host` dipakai
-   lebih dulu, lalu alamat request.
+   **Public URL** hanya perlu diisi kalau Studio dibuka lewat domain lain; nilai
+   `studio.youtube.com/...` ditolak karena itu URL channel, bukan URL Studio.
 
 Selama LLM atau YouTube belum siap, dashboard menampilkan kartu pengingat dengan tombol
 **Atur LLM** dan **Hubungkan YouTube**. Tab Video juga punya tombol hubungkan sendiri, jadi

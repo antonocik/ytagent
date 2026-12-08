@@ -348,8 +348,20 @@ def test_save_public_url(settings, tmp_path, monkeypatch) -> None:
         assert response.json()["public_url"] == "https://studio.example"
         assert "YTAGENT_PUBLIC_URL" in env_file.read_text()
 
-        bad = test_client.post("/api/settings/youtube", json={"public_url": "studio.example"})
-        assert bad.status_code == 400
+        prefixed = test_client.post("/api/settings/youtube", json={"public_url": "studio.example"})
+        assert prefixed.status_code == 200
+        assert prefixed.json()["public_url"] == "https://studio.example"
+
+        channel = test_client.post(
+            "/api/settings/youtube",
+            json={"public_url": "https://studio.youtube.com/channel/UC123"},
+        )
+        assert channel.status_code == 400
+        assert "channel YouTube" in channel.json()["detail"]
+
+        cleared = test_client.post("/api/settings/youtube", json={"public_url": ""})
+        assert cleared.status_code == 200
+        assert cleared.json()["public_url"] == ""
 
 
 def test_forwarded_headers_shape_redirect(client) -> None:
@@ -406,3 +418,75 @@ def test_llm_verified_flag_follows_record(settings, tmp_path, monkeypatch) -> No
         assert saved.status_code == 200
         assert not record.exists()
         assert test_client.get("/api/settings").json()["llm"]["verified"] is False
+
+
+def test_save_client_secret_reports_type(client, settings) -> None:
+    installed = json.dumps({"installed": {"client_id": "cid", "client_secret": "shh"}})
+    response = client.post("/api/settings/client-secret", json={"content": installed})
+    assert response.status_code == 200
+    assert response.json()["client_type"] == "installed"
+
+    web = json.dumps({"web": {"client_id": "cid", "client_secret": "shh"}})
+    response = client.post("/api/settings/client-secret", json={"content": web})
+    assert response.json()["client_type"] == "web"
+
+
+def test_google_url_installed_uses_loopback_for_remote(settings, monkeypatch) -> None:
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+    _fake_client_secret(settings)
+    app = create_app(settings, env_file=Path("/tmp") / "unused.env")
+    with TestClient(app) as test_client:
+        body = test_client.get("/api/auth/google-url").json()
+    assert body["redirect_uri"] == "http://localhost:8000/api/auth/callback"
+
+
+def test_google_url_web_uses_request_host(settings, monkeypatch) -> None:
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+    settings.client_secrets.write_text(
+        json.dumps(
+            {
+                "web": {
+                    "client_id": "cid.apps.googleusercontent.com",
+                    "client_secret": "shh",
+                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "redirect_uris": ["http://testserver/api/auth/callback"],
+                }
+            }
+        )
+    )
+    app = create_app(settings, env_file=Path("/tmp") / "unused.env")
+    with TestClient(app) as test_client:
+        body = test_client.get("/api/auth/google-url").json()
+    assert "testserver" in body["redirect_uri"]
+    assert body["redirect_uri"].endswith("/api/auth/callback")
+
+
+def test_auth_exchange_validates_input(client) -> None:
+    missing = client.post("/api/auth/exchange", json={"redirect_url": "http://localhost:8000/x"})
+    assert missing.status_code == 400
+
+    unknown = client.post(
+        "/api/auth/exchange",
+        json={"redirect_url": "http://localhost:8000/api/auth/callback?code=abc&state=zzz"},
+    )
+    assert unknown.status_code == 400
+    assert "kedaluwarsa" in unknown.json()["detail"]
+
+
+def test_channel_endpoint_returns_channel(client, backend) -> None:
+    data = client.get("/api/channel?account=default").json()
+    assert data["title"] == backend.title
+    assert data["id"] == backend.channel_id
+
+
+def test_redirect_ignores_channel_url(settings, monkeypatch) -> None:
+    from dataclasses import replace
+
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+    _fake_client_secret(settings)
+    configured = replace(settings, public_url="https://studio.youtube.com/channel/UC123")
+    app = create_app(configured, env_file=Path("/tmp") / "unused2.env")
+    with TestClient(app) as test_client:
+        body = test_client.get("/api/auth/google-url").json()
+    assert body["redirect_uri"] == "http://localhost:8000/api/auth/callback"
