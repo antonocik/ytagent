@@ -1682,3 +1682,33 @@ summary {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- oauth guide ---------- */
+.guide {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.guide strong {
+  color: var(--text);
+}
+
+.redirect-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.redirect-row .hint {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

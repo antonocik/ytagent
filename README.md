@@ -264,10 +264,13 @@ Buka **Pengaturan**:
    Opsi base URL, model, bahasa, dan timezone tetap ada di **Pengaturan lanjutan**.
 2. **YouTube** — tiga langkah di panel YouTube:
    1. **Siapkan OAuth client**: tombol langsung ke halaman YouTube Data API, consent
-      screen, dan credentials di Google Cloud. Pilih tipe **Desktop app** (paling mudah)
-      atau **Web application** dengan URI callback yang ditampilkan di langkah 3.
+      screen, dan credentials di Google Cloud, plus panduan enam langkah di dalam panel.
+      Untuk Studio yang dibuka lewat domain publik, pilih **Web application** dan daftarkan
+      URI dari langkah 3 (login kembali otomatis). Untuk Studio lokal, pilih **Desktop app**.
    2. **Masukkan `client_secret.json`**: tarik file ke kotak drop, atau klik **pilih file**.
-      File dibaca di browser lalu dikirim sebagai JSON; tidak perlu upload manual.
+      File dibaca di browser lalu dikirim sebagai JSON; tidak perlu upload manual. JSON
+      minimal `{"client_id": ..., "client_secret": ...}` juga diterima dan dilengkapi
+      otomatis.
    3. **Hubungkan dengan Google**: klik tombol, setujui consent. Untuk client Desktop di
       Studio remote, redirect memakai `http://localhost:8000/api/auth/callback`; kalau
       browser tidak bisa membuka alamat itu, copy URL di address bar dan tempel ke

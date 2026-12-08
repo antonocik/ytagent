@@ -522,3 +522,20 @@ def test_logout_removes_token_and_cache(settings, tmp_path) -> None:
 def test_logout_rejects_unsafe_account_name(client) -> None:
     response = client.delete("/api/auth/accounts/bad.name")
     assert response.status_code == 400
+
+
+def test_save_client_secret_accepts_flat_json(client, settings) -> None:
+    response = client.post(
+        "/api/settings/client-secret",
+        json={"content": json.dumps({"client_id": "cid", "client_secret": "shh"})},
+    )
+    assert response.status_code == 200
+    assert response.json()["client_type"] == "installed"
+    saved = json.loads(settings.client_secrets.read_text())
+    assert saved["installed"]["auth_uri"].startswith("https://accounts.google.com")
+
+
+def test_save_client_secret_rejects_unknown_json(client) -> None:
+    response = client.post("/api/settings/client-secret", json={"content": json.dumps({"foo": 1})})
+    assert response.status_code == 400
+    assert "tidak dikenali" in response.json()["detail"]

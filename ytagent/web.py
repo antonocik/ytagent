@@ -158,6 +158,34 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     os.chmod(path, 0o600)
 
 
+def _normalize_client_secret(content: str) -> tuple[str, str]:
+    try:
+        data = json.loads(content)
+    except ValueError as exc:
+        raise ValueError(
+            "File bukan JSON yang valid. Pastikan memakai file client_secret.json dari Google Cloud."
+        ) from exc
+    if not isinstance(data, dict):
+        raise ValueError("JSON harus berupa objek.")
+    if "installed" in data or "web" in data:
+        kind = "installed" if "installed" in data else "web"
+        config = data[kind]
+    elif "client_id" in data:
+        kind = "installed"
+        config = data
+    else:
+        raise ValueError(
+            "JSON tidak dikenali. Ambil file dari Google Cloud: "
+            "Credentials → OAuth client ID → Download JSON."
+        )
+    if not isinstance(config, dict) or not config.get("client_id") or not config.get("client_secret"):
+        raise ValueError("client_id atau client_secret tidak ditemukan di file ini.")
+    config.setdefault("auth_uri", "https://accounts.google.com/o/oauth2/auth")
+    config.setdefault("token_uri", "https://oauth2.googleapis.com/token")
+    config.setdefault("redirect_uris", ["http://localhost"])
+    return json.dumps({kind: config}, indent=2), kind
+
+
 def _client_type(path: Path) -> str:
     try:
         data = json.loads(path.read_text())
@@ -689,16 +717,13 @@ def create_app(
     @app.post("/api/settings/client-secret")
     def save_client_secret(body: ClientSecretIn) -> dict[str, Any]:
         try:
-            data = json.loads(body.content)
+            normalized, _ = _normalize_client_secret(body.content)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="file bukan JSON yang valid") from exc
-        payload = data.get("installed") or data.get("web") or data
-        if not isinstance(payload, dict) or not {"client_id", "client_secret"} <= set(payload):
-            raise HTTPException(status_code=400, detail="JSON tidak punya client_id dan client_secret")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         path = app.state.settings.client_secrets
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, indent=2))
+            path.write_text(normalized)
             os.chmod(path, 0o600)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"cannot write {path}: {exc}") from exc

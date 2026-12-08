@@ -401,7 +401,18 @@
                       <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">Isi OAuth consent screen</a>
                       <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Create credentials → OAuth client ID</a>
                     </div>
-                    <p class="hint">Paling mudah pilih tipe <strong>Desktop app</strong>. Tipe Web application juga bisa, asal URI callback di bawah ini didaftarkan.</p>
+                    <p class="hint" id="client-tip">Pilih tipe client sesuai tempat Studio dibuka.</p>
+                    <details class="details">
+                      <summary>Panduan lengkap (baru pertama kali?)</summary>
+                      <ol class="guide">
+                        <li>Buka Google Cloud Console, buat project baru (nama bebas).</li>
+                        <li>Menu <strong>APIs &amp; Services → Library</strong>, cari <strong>YouTube Data API v3</strong>, klik <strong>Enable</strong>.</li>
+                        <li>Menu <strong>OAuth consent screen</strong> (sekarang “Google Auth Platform”): isi App name, User support email, Developer contact. Audience: <strong>External</strong>. Di <strong>Test users</strong>, tambahkan email Google yang punya channel YouTube.</li>
+                        <li>Menu <strong>Credentials → Create credentials → OAuth client ID</strong>.</li>
+                        <li>Pilih <strong>Web application</strong> (disarankan untuk Studio remote) lalu tempel URI di langkah 3 ke <em>Authorized redirect URIs</em>; atau pilih <strong>Desktop app</strong> tanpa URI.</li>
+                        <li>Klik <strong>Create</strong> → <strong>Download JSON</strong>. File itu yang ditarik ke kotak langkah 2.</li>
+                      </ol>
+                    </details>
                   </div>
                 </div>
 
@@ -428,7 +439,10 @@
                   <span class="step-no">3</span>
                   <div class="step-body">
                     <strong>Hubungkan channel</strong>
-                    <p class="hint mono" id="redirect-hint">redirect: —</p>
+                    <div class="redirect-row">
+                      <p class="hint mono" id="redirect-hint">redirect: —</p>
+                      <button class="ghost mini" id="btn-copy-redirect">Copy</button>
+                    </div>
                     <div class="form-actions" style="justify-content: flex-start">
                       <button class="primary" id="btn-connect-yt">Login dengan YouTube</button>
                       <button class="ghost" id="btn-check-yt">Cek status</button>

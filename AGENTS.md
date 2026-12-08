@@ -60,7 +60,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   `http://localhost:8000/api/auth/callback`; users finish with
   `POST /api/auth/exchange` (paste the redirected URL) when the browser cannot reach
   loopback. `_normalize_public_url()` strips paths and rejects youtube.com/google.com
-  hosts so a pasted channel URL cannot break the redirect.
+  hosts so a pasted channel URL cannot break the redirect. `_normalize_client_secret()`
+  accepts the full downloaded file, a flat `{client_id, client_secret}` object, or an
+  `installed`/`web` wrapper, and fills `auth_uri`/`token_uri` defaults before saving.
   Successful LLM tests write `data/llm_verified.json`; saving settings or a failed test
   deletes it, and `/api/config` exposes `llm_verified` so the UI never claims a key works
   without evidence.

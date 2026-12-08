@@ -912,6 +912,13 @@ async function loadSettings() {
   if (publicUrl) publicUrl.value = data.youtube.public_url || "";
   const redirectHint = $("#redirect-hint");
   if (redirectHint) redirectHint.textContent = `redirect: ${data.youtube.redirect_uri}`;
+  const tip = $("#client-tip");
+  if (tip) {
+    const remote = !["localhost", "127.0.0.1", "::1"].includes(location.hostname);
+    tip.textContent = remote
+      ? "Studio dibuka lewat domain publik. Pilih Web application dan daftarkan URI di langkah 3 supaya login kembali otomatis."
+      : "Studio lokal. Pilih Desktop app; callback otomatis ke localhost:8000.";
+  }
 
   const secretBox = $("#client-secret");
   if (!secretBox.value) {
@@ -1105,10 +1112,20 @@ async function saveSecretText(text) {
     toast("File atau JSON kosong.", "error");
     return null;
   }
-  const result = await api("/api/settings/client-secret", {
-    method: "POST",
-    body: JSON.stringify({ content }),
-  });
+  let result;
+  try {
+    result = await api("/api/settings/client-secret", {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    });
+  } catch (error) {
+    $("#yt-result").innerHTML = `
+      <div class="result">
+        <div class="result-title" style="color:var(--red)">client_secret.json ditolak</div>
+        <p class="hint">${esc(error.message)}</p>
+      </div>`;
+    throw error;
+  }
   $("#client-secret").value = "";
   toast(`Client secret tersimpan (${result.client_type || "tipe tidak dikenal"}).`);
   await loadSettings();
@@ -1301,6 +1318,16 @@ function bindEvents() {
     if (button) selectProvider(button.dataset.provider);
   });
   $("#btn-save-secret").addEventListener("click", saveClientSecret);
+  $("#btn-copy-redirect").addEventListener("click", async () => {
+    const uri = state.settings?.youtube?.redirect_uri;
+    if (!uri) return;
+    try {
+      await navigator.clipboard.writeText(uri);
+      toast("URI callback disalin.");
+    } catch {
+      toast(uri, "info");
+    }
+  });
   $("#btn-save-url").addEventListener("click", savePublicUrl);
   $("#btn-clear-url").addEventListener("click", async () => {
     $("#public-url").value = "";
