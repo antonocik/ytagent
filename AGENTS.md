@@ -47,9 +47,12 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   records tool calls for the web UI.
 - `ytagent/runtime.py` — shared `build_planner` / `build_scheduler` / `run_mimic` /
   `build_extra_tools`. CLI and web both use it; keep them in sync through this module.
-- `ytagent/web.py` — `create_app(settings, client_factory=...)` FastAPI factory. One
-  `Store` per request (sqlite connections are not thread-safe). `static/` is plain
-  HTML/CSS/JS with no build step; API errors surface as `{"detail": ...}`.
+- `ytagent/web.py` — `create_app(settings, client_factory=..., env_file=...)` FastAPI
+  factory. One `Store` per request (sqlite connections are not thread-safe). `static/` is
+  plain HTML/CSS/JS with no build step; API errors surface as `{"detail": ...}`.
+  Live settings live in `app.state.settings`; `POST /api/settings/llm` rewrites `.env` and
+  swaps that object, so never capture the `settings` argument in request closures.
+  OAuth flows are kept in `app.state.oauth_flows` (in-memory, single process).
 
 ## Testing conventions
 
@@ -76,6 +79,9 @@ The console script installs to `~/.local/bin` which is not on `PATH` in this ima
   They never touch the network; keep it that way when adding skills.
 - The Studio UI has no authentication. `serve` binds `127.0.0.1` by default; do not expose
   it publicly without an authenticating reverse proxy.
+- `/api/settings` must never return `llm_api_key` or client secrets. `_write_env` only
+  replaces known keys and writes mode `0600`; tests pass `env_file` so they never touch the
+  real `.env`.
 - Web tests inject `client_factory` so no OAuth token is needed; `/api/videos` without a
   token must stay a 401, not a 500 (client construction is inside the try block).
 - Planner prompts include a truncated playbook and the voice profile; title lint must never block

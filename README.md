@@ -226,7 +226,7 @@ python -m ytagent serve --host 127.0.0.1 --port 8000
 # buka http://127.0.0.1:8000
 ```
 
-Enam tab:
+Tujuh tab:
 
 | Tab | Isi |
 | --- | --- |
@@ -236,9 +236,26 @@ Enam tab:
 | Skill pack | 11 playbook, hook scorer, title + thumbnail linter |
 | Studio | form video → prompt → video (dry-run atau render) |
 | Agent | chat dengan tool trace |
+| Pengaturan | isi API key LLM, tes koneksi, tempel client_secret.json, hubungkan Google |
 
 API-nya JSON biasa (`/api/overview`, `/api/slots`, `/api/videos`, `/api/skills`,
-`/api/mimic`, `/api/agent`, …); dokumentasi interaktif di `/api/docs`.
+`/api/mimic`, `/api/agent`, `/api/settings`, …); dokumentasi interaktif di `/api/docs`.
+
+#### Mengisi kredensial tanpa edit manual
+
+Buka **Pengaturan**:
+
+1. **LLM** — pilih preset (OpenAI, OpenRouter, Groq, Together, Ollama) atau isi base URL
+   sendiri, tempel API key, lalu **Tes koneksi**. Kalau berhasil, **Simpan**; key ditulis ke
+   `.env` (mode `0600`) dan langsung dipakai tanpa restart. Key tidak pernah dikirim balik ke
+   browser.
+2. **YouTube** — tempel isi `client_secret.json` dari Google Cloud, simpan, lalu klik
+   **Hubungkan dengan Google**. Callback memakai `<alamat-studio>/api/auth/callback`; daftarkan
+   URI itu di OAuth client, atau pakai client tipe **Desktop** dan jalankan Studio di
+   `http://localhost:8000`. Setelah consent, akun muncul di tab Video.
+
+Kalau lebih suka terminal, semuanya tetap bisa lewat `.env` dan
+`python -m ytagent auth --account main`.
 
 > **Keamanan:** UI ini tidak punya autentikasi dan bisa mengubah channel serta memakai kuota.
 > Default-nya hanya listen di `127.0.0.1`. Jangan bind ke `0.0.0.0` di jaringan publik tanpa

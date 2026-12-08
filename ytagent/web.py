@@ -1,19 +1,22 @@
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+import json
+import os
+from dataclasses import asdict, is_dataclass, replace
 from datetime import datetime, time, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agent import YouTubeAgent
-from .config import Settings
+from .config import PROJECT_ROOT, SCOPES, Settings
 from .db import Store
-from .llm import build_llm
+from .llm import LLMError, build_llm
 from .mimic import RightsError, VideoToolError
 from .repurpose import Repurposer
 from .runtime import build_extra_tools, build_planner, build_scheduler, run_mimic
@@ -66,6 +69,24 @@ class AgentIn(BaseModel):
     message: str
 
 
+class LLMIn(BaseModel):
+    base_url: str
+    model: str
+    api_key: str | None = None
+    language: str = "id"
+    timezone: str = "UTC"
+
+
+class TestLLMIn(BaseModel):
+    base_url: str
+    model: str
+    api_key: str | None = None
+
+
+class ClientSecretIn(BaseModel):
+    content: str
+
+
 class MimicIn(BaseModel):
     source_file: str
     rights: str | None = None
@@ -110,15 +131,34 @@ def _video_row(video: Any) -> dict[str, Any]:
     }
 
 
+def _write_env(path: Path, values: dict[str, str]) -> None:
+    lines = path.read_text().splitlines() if path.is_file() else []
+    pending = dict(values)
+    output: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if key in pending:
+            output.append(f"{key}={json.dumps(pending.pop(key))}")
+        else:
+            output.append(line)
+    output.extend(f"{key}={json.dumps(value)}" for key, value in pending.items())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(output) + "\n")
+    os.chmod(path, 0o600)
+
+
 def create_app(
     settings: Settings | None = None,
     client_factory: Callable[[str], Any] | None = None,
+    env_file: Path | None = None,
 ) -> FastAPI:
-    settings = settings or Settings.load()
     app = FastAPI(title="YTAgent Studio", version="0.1.0", docs_url="/api/docs")
+    app.state.settings = settings or Settings.load()
+    app.state.oauth_flows = {}
+    env_path = Path(env_file) if env_file is not None else PROJECT_ROOT / ".env"
 
     def get_store() -> Iterator[Store]:
-        store = Store(settings.db_path)
+        store = Store(app.state.settings.db_path)
         try:
             yield store
         finally:
@@ -139,23 +179,23 @@ def create_app(
     @app.get("/api/config")
     def config() -> dict[str, Any]:
         accounts = (
-            sorted(path.stem for path in settings.token_dir.glob("*.json"))
-            if settings.token_dir.is_dir()
+            sorted(path.stem for path in app.state.settings.token_dir.glob("*.json"))
+            if app.state.settings.token_dir.is_dir()
             else []
         )
         return {
-            "timezone": settings.timezone_name,
-            "language": settings.language,
-            "style": settings.style,
-            "llm_model": settings.llm_model,
-            "llm_configured": bool(settings.llm_api_key),
-            "video_provider": settings.video_provider,
-            "video_configured": bool(settings.video_api_key),
-            "default_privacy": settings.default_privacy,
-            "skills": SkillLibrary([settings.skills_dir]).names(),
-            "voice_configured": settings.voice_file.is_file(),
+            "timezone": app.state.settings.timezone_name,
+            "language": app.state.settings.language,
+            "style": app.state.settings.style,
+            "llm_model": app.state.settings.llm_model,
+            "llm_configured": bool(app.state.settings.llm_api_key),
+            "video_provider": app.state.settings.video_provider,
+            "video_configured": bool(app.state.settings.video_api_key),
+            "default_privacy": app.state.settings.default_privacy,
+            "skills": SkillLibrary([app.state.settings.skills_dir]).names(),
+            "voice_configured": app.state.settings.voice_file.is_file(),
             "accounts": accounts,
-            "db_path": str(settings.db_path),
+            "db_path": str(app.state.settings.db_path),
         }
 
     @app.get("/api/overview")
@@ -196,7 +236,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="isi minimal satu topik")
         try:
             ids = build_planner(settings, store).create_calendar(
-                start=parse_day(body.start, settings.timezone),
+                start=parse_day(body.start, app.state.settings.timezone),
                 days=body.days,
                 per_week=body.per_week,
                 topics=topics,
@@ -261,13 +301,13 @@ def create_app(
 
     @app.get("/api/skills")
     def skills() -> list[dict[str, Any]]:
-        library = SkillLibrary([settings.skills_dir])
+        library = SkillLibrary([app.state.settings.skills_dir])
         return [{"name": skill.name, "description": skill.description} for skill in library.list()]
 
     @app.get("/api/skills/{name}")
     def skill_detail(name: str) -> dict[str, Any]:
         try:
-            skill = SkillLibrary([settings.skills_dir]).get(name)
+            skill = SkillLibrary([app.state.settings.skills_dir]).get(name)
         except SkillError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"name": skill.name, "description": skill.description, "body": skill.body}
@@ -275,7 +315,7 @@ def create_app(
     @app.post("/api/skills/{name}/run")
     def skill_run(name: str, body: SkillRunIn) -> dict[str, Any]:
         try:
-            result = SkillLibrary([settings.skills_dir]).run_script(name, body.script, body.args)
+            result = SkillLibrary([app.state.settings.skills_dir]).run_script(name, body.script, body.args)
         except SkillError as exc:
             fail(exc)
         return {"result": result}
@@ -283,14 +323,14 @@ def create_app(
     @app.post("/api/tools/hooks")
     def tool_hooks(body: HookIn) -> dict[str, Any]:
         try:
-            return {"results": SkillLibrary([settings.skills_dir]).score_hooks(body.hooks)}
+            return {"results": SkillLibrary([app.state.settings.skills_dir]).score_hooks(body.hooks)}
         except SkillError as exc:
             fail(exc)
 
     @app.post("/api/tools/lint")
     def tool_lint(body: LintIn) -> dict[str, Any]:
         try:
-            return SkillLibrary([settings.skills_dir]).lint_packaging(body.title, body.thumbnail)
+            return SkillLibrary([app.state.settings.skills_dir]).lint_packaging(body.title, body.thumbnail)
         except SkillError as exc:
             fail(exc)
 
@@ -336,7 +376,7 @@ def create_app(
     ) -> dict[str, Any]:
         try:
             client = factory_for(store)(account)
-            when = parse_when(body.publish_at, settings.timezone)
+            when = parse_when(body.publish_at, app.state.settings.timezone)
             video = client.set_schedule(video_id, when)
         except (YouTubeError, ValueError) as exc:
             fail(exc)
@@ -354,7 +394,7 @@ def create_app(
             store=store,
             planner=planner,
             scheduler=build_scheduler(settings, store, planner, factory),
-            repurposer=Repurposer(llm, settings.language),
+            repurposer=Repurposer(llm, app.state.settings.language),
             client_factory=factory,
             settings=settings,
             extra_tools=build_extra_tools(settings, store, client_factory=factory),
@@ -379,6 +419,146 @@ def create_app(
             )
         except (RightsError, VideoToolError, YouTubeError, ValueError) as exc:
             fail(exc)
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        current = app.state.settings
+        accounts = (
+            sorted(path.stem for path in current.token_dir.glob("*.json"))
+            if current.token_dir.is_dir()
+            else []
+        )
+        return {
+            "llm": {
+                "base_url": current.llm_base_url,
+                "model": current.llm_model,
+                "key_set": bool(current.llm_api_key),
+                "language": current.language,
+                "timezone": current.timezone_name,
+            },
+            "youtube": {
+                "client_secret": current.client_secrets.is_file(),
+                "client_secret_path": str(current.client_secrets),
+                "accounts": accounts,
+                "token_dir": str(current.token_dir),
+            },
+            "video": {
+                "provider": current.video_provider,
+                "key_set": bool(current.video_api_key),
+            },
+            "env_file": str(env_path),
+            "env_file_exists": env_path.is_file(),
+        }
+
+    @app.post("/api/settings/llm")
+    def save_llm(body: LLMIn) -> dict[str, Any]:
+        if not body.base_url.strip() or not body.model.strip():
+            raise HTTPException(status_code=400, detail="base URL dan model wajib diisi")
+        try:
+            ZoneInfo(body.timezone.strip() or "UTC")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"timezone tidak dikenal: {body.timezone}") from exc
+        values = {
+            "YTAGENT_LLM_BASE_URL": body.base_url.strip().rstrip("/"),
+            "YTAGENT_LLM_MODEL": body.model.strip(),
+            "YTAGENT_LANGUAGE": body.language.strip() or "id",
+            "YTAGENT_TIMEZONE": body.timezone.strip() or "UTC",
+        }
+        if body.api_key and body.api_key.strip():
+            values["YTAGENT_LLM_API_KEY"] = body.api_key.strip()
+        try:
+            _write_env(env_path, values)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"cannot write {env_path}: {exc}") from exc
+        os.environ.update(values)
+        try:
+            app.state.settings = Settings.load()
+        except Exception as exc:  # invalid timezone or dotenv issue
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        current = app.state.settings
+        return {
+            "ok": True,
+            "model": current.llm_model,
+            "key_set": bool(current.llm_api_key),
+            "timezone": current.timezone_name,
+        }
+
+    @app.post("/api/settings/test-llm")
+    def test_llm(body: TestLLMIn) -> dict[str, Any]:
+        current = app.state.settings
+        key = (body.api_key or "").strip() or current.llm_api_key
+        if not key:
+            raise HTTPException(status_code=400, detail="isi API key terlebih dahulu")
+        probe = replace(
+            current,
+            llm_base_url=body.base_url.strip().rstrip("/") or current.llm_base_url,
+            llm_model=body.model.strip() or current.llm_model,
+            llm_api_key=key,
+        )
+        llm = build_llm(probe)
+        if llm is None:
+            raise HTTPException(status_code=400, detail="LLM tidak terkonfigurasi")
+        try:
+            reply = llm.chat([{"role": "user", "content": "Reply with the single word: OK"}])
+        except LLMError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "model": probe.llm_model, "reply": (reply.get("content") or "").strip()[:200]}
+
+    @app.post("/api/settings/client-secret")
+    def save_client_secret(body: ClientSecretIn) -> dict[str, Any]:
+        try:
+            data = json.loads(body.content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="file bukan JSON yang valid") from exc
+        payload = data.get("installed") or data.get("web") or data
+        if not isinstance(payload, dict) or not {"client_id", "client_secret"} <= set(payload):
+            raise HTTPException(status_code=400, detail="JSON tidak punya client_id dan client_secret")
+        path = app.state.settings.client_secrets
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, indent=2))
+            os.chmod(path, 0o600)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"cannot write {path}: {exc}") from exc
+        return {"ok": True, "path": str(path)}
+
+    @app.get("/api/auth/google-url")
+    def google_url(request: Request, account: str = "default") -> dict[str, str]:
+        from google_auth_oauthlib.flow import Flow
+
+        current = app.state.settings
+        if not current.client_secrets.is_file():
+            raise HTTPException(status_code=400, detail="client_secret.json belum ada")
+        redirect_uri = f"{str(request.base_url).rstrip('/')}/api/auth/callback"
+        flow = Flow.from_client_secrets_file(str(current.client_secrets), SCOPES, redirect_uri=redirect_uri)
+        url, state = flow.authorization_url(
+            access_type="offline", include_granted_scopes="true", prompt="consent"
+        )
+        if not state:
+            raise HTTPException(status_code=500, detail="Google tidak mengembalikan state")
+        app.state.oauth_flows[state] = (flow, account)
+        return {"url": url, "redirect_uri": redirect_uri}
+
+    @app.get("/api/auth/callback")
+    def google_callback(code: str = "", state: str = "") -> HTMLResponse:
+        entry = app.state.oauth_flows.pop(state, None)
+        if entry is None:
+            return HTMLResponse("<h2>State tidak dikenal.</h2><p>Ulangi dari Studio.</p>", status_code=400)
+        flow, account = entry
+        try:
+            flow.fetch_token(code=code)
+        except Exception as exc:
+            return HTMLResponse(f"<h2>Gagal menukar kode.</h2><pre>{exc}</pre>", status_code=400)
+        current = app.state.settings
+        current.token_dir.mkdir(parents=True, exist_ok=True)
+        token_path = current.token_path(account)
+        token_path.write_text(flow.credentials.to_json())
+        os.chmod(token_path, 0o600)
+        return HTMLResponse(
+            "<body style='font-family:system-ui;background:#0b0d12;color:#e9ecf4;padding:40px'>"
+            f"<h2>Channel terhubung sebagai '{account}'.</h2>"
+            "<p>Kembali ke Studio dan klik Cek status.</p></body>"
+        )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

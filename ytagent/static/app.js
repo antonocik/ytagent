@@ -17,6 +17,16 @@ const VIEW_META = {
   skills: ["Skill pack", "PLAYBOOK & LINTER"],
   studio: ["Studio", "VIDEO → PROMPT → VIDEO"],
   agent: ["Agent", "ASISTEN KONTEN"],
+  settings: ["Pengaturan", "KONEKSI & KONFIGURASI"],
+};
+
+const LLM_PRESETS = {
+  openai: { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  openrouter: { base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+  groq: { base_url: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  together: { base_url: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
+  ollama: { base_url: "http://localhost:11434/v1", model: "llama3.1", key: "ollama" },
+  custom: {},
 };
 
 const STATUS_ORDER = [
@@ -114,6 +124,7 @@ function go(view) {
   if (location.hash.slice(1) !== view) history.replaceState(null, "", `#${view}`);
   if (view === "videos" && !state.videosLoaded) loadVideos();
   if (view === "calendar") loadSlots();
+  if (view === "settings") loadSettings().catch((error) => toast(error.message, "error"));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -698,6 +709,196 @@ async function sendAgent(event) {
   }
 }
 
+
+/* ---------------- settings ---------------- */
+function statusRow(kind, label, value, mono = false) {
+  return `
+    <div class="status-row">
+      <span class="dot ${kind}"></span>
+      <div class="status-body">
+        <div class="status-label">${esc(label)}</div>
+        <div class="status-value ${mono ? "mono" : ""}">${esc(value)}</div>
+      </div>
+    </div>`;
+}
+
+async function loadSettings() {
+  const data = await api("/api/settings");
+  state.settings = data;
+
+  const llmPill = $("#set-llm-pill");
+  llmPill.textContent = data.llm.key_set ? `${data.llm.model} · siap` : "belum diset";
+  llmPill.classList.toggle("accent", !data.llm.key_set);
+
+  const ytPill = $("#set-yt-pill");
+  ytPill.textContent = data.youtube.accounts.length
+    ? `${data.youtube.accounts.length} akun terhubung`
+    : "belum terhubung";
+  ytPill.classList.toggle("accent", !data.youtube.accounts.length);
+
+  const form = $("#llm-form");
+  form.base_url.value = data.llm.base_url || "";
+  form.model.value = data.llm.model || "";
+  form.language.value = data.llm.language || "id";
+  form.timezone.value = data.llm.timezone || "UTC";
+  $("#llm-key").placeholder = data.llm.key_set
+    ? "key tersimpan — biarkan kosong untuk mempertahankan"
+    : "sk-… / key provider Anda";
+  $("#set-env-path").textContent = data.env_file;
+
+  $("#yt-status").innerHTML = [
+    statusRow(
+      data.youtube.client_secret ? "ok" : "off",
+      "client_secret.json",
+      data.youtube.client_secret ? data.youtube.client_secret_path : "belum ada — tempel di bawah",
+      true,
+    ),
+    statusRow(
+      data.youtube.accounts.length ? "ok" : "off",
+      "Akun",
+      data.youtube.accounts.length ? data.youtube.accounts.join(", ") : "belum ada token OAuth",
+      true,
+    ),
+  ].join("");
+
+  const secretBox = $("#client-secret");
+  if (!secretBox.value) {
+    secretBox.placeholder = data.youtube.client_secret
+      ? "client secret sudah tersimpan — tempel yang baru untuk mengganti"
+      : '{"installed":{"client_id":"...","client_secret":"..."}}';
+  }
+  return data;
+}
+
+async function saveLLM(event) {
+  event.preventDefault();
+  const form = event.target;
+  const data = Object.fromEntries(new FormData(form).entries());
+  const button = form.querySelector("button[type=submit]");
+  setBusy(button, true);
+  try {
+    const result = await api("/api/settings/llm", {
+      method: "POST",
+      body: JSON.stringify({
+        base_url: data.base_url,
+        model: data.model,
+        api_key: data.api_key || null,
+        language: data.language || "id",
+        timezone: data.timezone || "UTC",
+      }),
+    });
+    form.api_key.value = "";
+    toast(result.key_set ? `LLM tersimpan: ${result.model}` : "Pengaturan disimpan, key masih kosong.");
+    await Promise.all([loadConfig(), loadSettings()]);
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function testLLM() {
+  const form = $("#llm-form");
+  const data = Object.fromEntries(new FormData(form).entries());
+  const button = $("#btn-test-llm");
+  setBusy(button, true);
+  $("#llm-result").innerHTML = "";
+  try {
+    const result = await api("/api/settings/test-llm", {
+      method: "POST",
+      body: JSON.stringify({
+        base_url: data.base_url,
+        model: data.model,
+        api_key: data.api_key || null,
+      }),
+    });
+    $("#llm-result").innerHTML = `
+      <div class="result">
+        <div class="result-head">
+          <div class="result-title">Koneksi berhasil</div>
+          <span class="badge">${esc(result.model)}</span>
+        </div>
+        <div class="prompt-text">${esc(result.reply || "(kosong)")}</div>
+      </div>`;
+    toast("LLM merespons.");
+  } catch (error) {
+    $("#llm-result").innerHTML = `<div class="result"><div class="result-title" style="color:var(--red)">Gagal</div><p class="hint">${esc(error.message)}</p></div>`;
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function saveClientSecret() {
+  const button = $("#btn-save-secret");
+  const content = $("#client-secret").value.trim();
+  if (!content) {
+    toast("Tempel isi client_secret.json dulu.", "error");
+    return;
+  }
+  setBusy(button, true);
+  try {
+    const result = await api("/api/settings/client-secret", {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    });
+    $("#client-secret").value = "";
+    toast(`Client secret tersimpan di ${result.path}`);
+    await loadSettings();
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function connectYouTube() {
+  const button = $("#btn-connect-yt");
+  setBusy(button, true);
+  const tab = window.open("", "_blank");
+  try {
+    const result = await api("/api/auth/google-url");
+    if (tab) tab.location = result.url;
+    else window.location = result.url;
+    $("#yt-result").innerHTML = `
+      <div class="result">
+        <div class="result-title">Tab Google dibuka</div>
+        <p class="hint">Setujui akses, lalu kembali ke Studio dan klik Cek status.</p>
+        <p class="mono" style="margin:6px 0 0">redirect: ${esc(result.redirect_uri)}</p>
+      </div>`;
+  } catch (error) {
+    if (tab) tab.close();
+    $("#yt-result").innerHTML = `<div class="result"><div class="result-title" style="color:var(--red)">Tidak bisa memulai OAuth</div><p class="hint">${esc(error.message)}</p></div>`;
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function checkYouTube() {
+  const button = $("#btn-check-yt");
+  setBusy(button, true);
+  try {
+    const data = await loadSettings();
+    await loadConfig();
+    if (data.youtube.accounts.length) toast(`Terhubung: ${data.youtube.accounts.join(", ")}`);
+    else toast("Belum ada akun. Selesaikan OAuth lalu cek lagi.", "info");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function applyLLMPreset() {
+  const preset = LLM_PRESETS[$("#llm-preset").value];
+  if (!preset) return;
+  const form = $("#llm-form");
+  if (preset.base_url) form.base_url.value = preset.base_url;
+  if (preset.model) form.model.value = preset.model;
+  if (preset.key) $("#llm-key").value = preset.key;
+}
+
 /* ---------------- events ---------------- */
 function bindEvents() {
   $$("[data-go]").forEach((button) => button.addEventListener("click", () => go(button.dataset.go)));
@@ -715,6 +916,12 @@ function bindEvents() {
   $("#btn-lint").addEventListener("click", runLint);
   $("#skill-close").addEventListener("click", () => $("#skill-reader").classList.add("hidden"));
   $("#mimic-form").addEventListener("submit", runMimic);
+  $("#llm-form").addEventListener("submit", saveLLM);
+  $("#llm-preset").addEventListener("change", applyLLMPreset);
+  $("#btn-test-llm").addEventListener("click", testLLM);
+  $("#btn-save-secret").addEventListener("click", saveClientSecret);
+  $("#btn-connect-yt").addEventListener("click", connectYouTube);
+  $("#btn-check-yt").addEventListener("click", checkYouTube);
   $("#agent-form").addEventListener("submit", sendAgent);
   $$("#agent-chips button").forEach((button) =>
     button.addEventListener("click", () => {
@@ -798,6 +1005,7 @@ async function refresh() {
       await loadVideos();
     }
     if (state.view === "skills") await loadSkills();
+    if (state.view === "settings") await loadSettings();
     toast("Data dimuat ulang.", "info");
   } catch (error) {
     toast(error.message, "error");
@@ -809,6 +1017,7 @@ async function init() {
   try {
     await loadConfig();
     await Promise.all([loadOverview(), loadSkills()]);
+    await loadSettings();
   } catch (error) {
     toast(error.message, "error");
   }

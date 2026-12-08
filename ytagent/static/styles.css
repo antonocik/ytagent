@@ -1363,3 +1363,60 @@ label.check input {
 summary {
   cursor: pointer;
 }
+
+/* ---------- settings ---------- */
+.foot-link {
+  cursor: pointer;
+}
+
+.foot-link:hover {
+  color: var(--text);
+}
+
+.status-row {
+  display: flex;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.status-row:last-child {
+  border-bottom: 0;
+}
+
+.status-body {
+  min-width: 0;
+}
+
+.status-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+}
+
+.status-value {
+  font-size: 12px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.details {
+  margin-top: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.details summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.details textarea {
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+}

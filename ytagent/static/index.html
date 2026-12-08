@@ -52,6 +52,10 @@
       <symbol id="i-refresh" viewBox="0 0 24 24">
         <path d="M20 12a8 8 0 10-2.3 5.7M20 5v5h-5" />
       </symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1.03 1.55V21a2 2 0 11-4 0v-.09A1.7 1.7 0 008.4 19.4a1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1.03H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 8.4a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001.03-1.55V3a2 2 0 114 0v.09A1.7 1.7 0 0015 4.6a1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 9v.09A1.7 1.7 0 0020.95 10H21a2 2 0 110 4h-.09A1.7 1.7 0 0019.4 15z" />
+      </symbol>
     </svg>
 
     <div class="shell">
@@ -80,11 +84,14 @@
           <button class="nav-item" data-go="agent">
             <svg class="icon"><use href="#i-bot" /></svg><span>Agent</span>
           </button>
+          <button class="nav-item" data-go="settings">
+            <svg class="icon"><use href="#i-gear" /></svg><span>Pengaturan</span>
+          </button>
         </nav>
 
         <div class="sidebar-foot">
-          <div class="foot-row"><span class="dot" id="llm-dot"></span><span id="llm-label">LLM</span></div>
-          <div class="foot-row"><span class="dot" id="yt-dot"></span><span id="yt-label">YouTube</span></div>
+          <div class="foot-row foot-link" data-go="settings"><span class="dot" id="llm-dot"></span><span id="llm-label">LLM</span></div>
+          <div class="foot-row foot-link" data-go="settings"><span class="dot" id="yt-dot"></span><span id="yt-label">YouTube</span></div>
           <div class="foot-meta" id="foot-meta">memuat…</div>
         </div>
       </aside>
@@ -279,6 +286,78 @@
               </div>
             </form>
             <div id="mimic-result" class="stack"></div>
+          </div>
+        </section>
+
+
+        <section class="view hidden" id="view-settings">
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head"><h2>LLM</h2><span class="pill" id="set-llm-pill">—</span></div>
+              <p class="hint">
+                Dipakai untuk draft metadata, agent, dan analisis frame. Semua provider
+                OpenAI-compatible bisa dipakai, termasuk Ollama lokal.
+              </p>
+              <form class="form-grid" id="llm-form">
+                <label class="span-2">Preset
+                  <select id="llm-preset">
+                    <option value="">— pilih preset —</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="groq">Groq</option>
+                    <option value="together">Together</option>
+                    <option value="ollama">Ollama (lokal)</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                <label class="span-2">Base URL
+                  <input name="base_url" placeholder="https://api.openai.com/v1" />
+                </label>
+                <label>Model
+                  <input name="model" placeholder="gpt-4o-mini" />
+                </label>
+                <label>Bahasa
+                  <input name="language" placeholder="id" />
+                </label>
+                <label>Timezone
+                  <input name="timezone" placeholder="Asia/Jakarta" />
+                </label>
+                <label class="span-2">API key
+                  <input type="password" name="api_key" id="llm-key" autocomplete="off"
+                    placeholder="biarkan kosong untuk mempertahankan key yang tersimpan" />
+                </label>
+                <div class="form-actions span-2">
+                  <button type="button" class="ghost" id="btn-test-llm">Tes koneksi</button>
+                  <button type="submit" class="primary">Simpan</button>
+                </div>
+              </form>
+              <p class="hint">Key disimpan di <span class="mono" id="set-env-path">.env</span> dengan permission 0600 dan tidak pernah dikirim balik ke browser.</p>
+              <div id="llm-result" class="stack"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><h2>YouTube</h2><span class="pill" id="set-yt-pill">—</span></div>
+              <div id="yt-status" class="stack"></div>
+
+              <details class="details">
+                <summary>Tempel client_secret.json dari Google Cloud</summary>
+                <textarea id="client-secret" rows="7" placeholder='{"installed":{"client_id":"...","client_secret":"...","redirect_uris":["http://localhost"]}}'></textarea>
+                <div class="form-actions">
+                  <button class="ghost" id="btn-save-secret">Simpan client secret</button>
+                </div>
+              </details>
+
+              <div class="form-actions" style="justify-content: flex-start">
+                <button class="primary" id="btn-connect-yt">Hubungkan dengan Google</button>
+                <button class="ghost" id="btn-check-yt">Cek status</button>
+              </div>
+              <div id="yt-result" class="stack"></div>
+              <p class="hint">
+                Callback memakai alamat Studio ini + <span class="mono">/api/auth/callback</span>.
+                Daftarkan URI tersebut di Google Cloud, atau pakai OAuth client tipe
+                <strong>Desktop</strong> dan buka Studio dari <span class="mono">http://localhost:8000</span>.
+              </p>
+            </div>
           </div>
         </section>
 

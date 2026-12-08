@@ -190,3 +190,84 @@ def test_videos_without_token_returns_401(settings) -> None:
         response = test_client.get("/api/videos")
     assert response.status_code == 401
     assert "no token" in response.json()["detail"].lower()
+
+
+def test_settings_hides_key(client) -> None:
+    data = client.get("/api/settings").json()
+    assert data["llm"]["key_set"] is False
+    assert "api_key" not in json.dumps(data)
+    assert data["youtube"]["client_secret"] is False
+    assert data["env_file"].endswith(".env")
+
+
+def test_save_llm_updates_runtime(settings, backend, tmp_path, monkeypatch) -> None:
+    for key in ("YTAGENT_LLM_API_KEY", "YTAGENT_LLM_BASE_URL", "YTAGENT_LLM_MODEL"):
+        monkeypatch.setenv(key, "")
+    env_file = tmp_path / "env"
+    app = create_app(settings, client_factory=lambda account: FakeClient(backend), env_file=env_file)
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/api/settings/llm",
+            json={
+                "base_url": "https://llm.example/v1",
+                "model": "m1",
+                "api_key": "sk-test",
+                "timezone": "Asia/Jakarta",
+                "language": "id",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["key_set"] is True
+        assert "sk-test" in env_file.read_text()
+        config = test_client.get("/api/config").json()
+        assert config["llm_model"] == "m1"
+        assert config["llm_configured"] is True
+        assert config["timezone"] == "Asia/Jakarta"
+
+
+def test_test_llm_requires_key(client) -> None:
+    response = client.post(
+        "/api/settings/test-llm",
+        json={"base_url": "https://llm.example/v1", "model": "m1", "api_key": ""},
+    )
+    assert response.status_code == 400
+    assert "API key" in response.json()["detail"]
+
+
+def test_client_secret_validation_and_save(client, settings) -> None:
+    bad = client.post("/api/settings/client-secret", json={"content": "not json"})
+    assert bad.status_code == 400
+
+    payload = json.dumps({"installed": {"client_id": "cid", "client_secret": "secret"}})
+    good = client.post("/api/settings/client-secret", json={"content": payload})
+    assert good.status_code == 200
+    assert settings.client_secrets.is_file()
+    assert "cid" in settings.client_secrets.read_text()
+
+
+def test_google_url_requires_client_secret(client) -> None:
+    response = client.get("/api/auth/google-url")
+    assert response.status_code == 400
+    assert "client_secret.json" in response.json()["detail"]
+
+
+def test_oauth_callback_rejects_unknown_state(client) -> None:
+    response = client.get("/api/auth/callback", params={"code": "x", "state": "nope"})
+    assert response.status_code == 400
+
+
+def test_save_llm_rejects_bad_timezone(settings, tmp_path) -> None:
+    env_file = tmp_path / ".env"
+    app = create_app(settings, env_file=env_file)
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/api/settings/llm",
+            json={
+                "base_url": "https://llm.example/v1",
+                "model": "m1",
+                "api_key": "sk-test",
+                "timezone": "Mars/Olympus",
+            },
+        )
+    assert response.status_code == 400
+    assert not env_file.exists()
